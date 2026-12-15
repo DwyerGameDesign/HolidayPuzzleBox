@@ -10,7 +10,7 @@ import { Maze } from "./maze.js";
 import * as Ribbon from "./ribbon.js";
 
 export const SONG = ["hi", "lo", "hi", "hi"];
-export const CODE = ["star", "tree", "cane"];                       // left, middle and right reel
+export const CODE = ["star", "tree", "cane"];                       // left, middle and right reel; re-picked on every reset
 export const SYMBOLS = ["star", "flake", "tree", "bell", "cane"];   // the order they come round on a reel
 export const BIRD_INSIDE = { x: 238, y: 129 };   // asleep behind the dial door
 export const BIRD_HOME = { x: 200, y: 72 };      // perched on the bow
@@ -58,14 +58,28 @@ function newCombo(last) {
   });
 }
 
+// A new slot code, filled into CODE in place (the scene imports it): three different symbols,
+// none of them the one its reel starts on, so no reel is already right.
+function newCode(start) {
+  const used = new Set();
+  start.forEach((r, i) => {
+    const skip = SYMBOLS[mod(nearest(r), SYMBOLS.length)];
+    const pick = SYMBOLS.filter((s) => s !== skip && !used.has(s));
+    CODE[i] = pick[Math.floor(Math.random() * pick.length)];
+    used.add(CODE[i]);
+  });
+}
+
 export function reset() {
   Anim.clear();
   Maze.reset();
+  const startReels = [1, 3, 1];
+  newCode(startReels);
   P = {
     time: 0, started: null, elapsed: null,
     candleLit: false, light: 0, candleH: CANDLE_START, focused: false, lighting: false,
     shutter: 0, shutterV: 0, shutterUp: false,
-    reel: [1, 3, 1], reelV: [0, 0, 0], slotShake: 0,        // reel positions are counted in symbols
+    reel: startReels, reelV: [0, 0, 0], slotShake: 0,        // reel positions are counted in symbols
     drawerUnlocked: false, latch: 0, drawer: 0, drawerOpen: false, give: 0, pushed: 0,
     mazeDone: false, combo: [], slip: 0,
     dial: 0, dialIn: 0, dialIdle: 0, dialMoved: false, door: 0, doorShake: 0,
