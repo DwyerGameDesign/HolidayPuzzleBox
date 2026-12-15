@@ -1,0 +1,93 @@
+:root {
+  --night: #0d1130;
+  --wood: #251522;
+  --ink: #1a0f1c;
+  --paper: #fdf5e0;
+  --gold: #e7a833;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: linear-gradient(var(--night) 50%, var(--wood) 50%);
+  font: 600 16px/1.35 "Trebuchet MS", ui-rounded, system-ui, sans-serif;
+  color: var(--ink);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+main { position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; }
+h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+#stage { position: relative; flex: none; }
+#game { display: block; image-rendering: pixelated; touch-action: none; }
+
+/* one per thing on screen, for the keyboard and screen readers; the canvas itself takes the touches */
+#spots { position: absolute; inset: 0; pointer-events: none; }
+#spots button { position: absolute; padding: 0; border: 0; background: none; }
+#spots button:focus { outline: none; }
+#spots button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; box-shadow: 0 0 0 9px rgb(26 15 28 / 0.75); }
+
+.ui { position: absolute; display: flex; gap: 8px; pointer-events: none; }
+.ui > * { pointer-events: auto; }
+.top { top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
+.bottom { bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); }
+.middle {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px);
+  left: 12px; right: 12px;
+  flex-direction: column; align-items: center;
+  pointer-events: none;
+}
+.ui button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+  box-shadow: 0 3px 0 var(--ink);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.ui button.main { background: var(--gold); }
+.ui button:active { transform: translateY(3px); box-shadow: none; }
+.ui button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.ui button[hidden] { display: none; }
+@media (hover: hover) { .ui button:hover { background: #fff; } .ui button.main:hover { background: #ffd766; } }
+
+#note {
+  max-width: 30em;
+  margin: 0;
+  padding: 10px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(12px);
+  visibility: hidden;
+  transition: opacity 0.2s, transform 0.2s, visibility 0s 0.2s;
+}
+#note.up { opacity: 1; transform: none; visibility: visible; transition: opacity 0.2s, transform 0.2s; }
+@media (prefers-reduced-motion: reduce) { #note, #note.up { transform: none; transition: none; } }
+
+/* on a wide screen there's no room below the box: the note goes on the wall above it, clear of the candle and drawer */
+@media (min-aspect-ratio: 6/5) {
+  .middle { bottom: max(12px, env(safe-area-inset-bottom)); right: auto; left: max(12px, env(safe-area-inset-left)); align-items: flex-start; }
+  #note {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 0; right: 0;
+    width: fit-content;
+    max-width: calc(100vw - 190px);
+    margin: 0 auto;
+    transform: translateY(-12px);
+  }
+}
+@media (max-height: 420px) {
+  #note { padding: 6px 14px; font-size: 14px; }
+  .ui button { font-size: 14px; }
+}

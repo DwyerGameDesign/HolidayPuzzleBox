@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PuzzleBox</title>
+<meta name="description" content="A Christmas present full of clockwork secrets. Push, pull, wind and tilt until it opens.">
+<meta name="theme-color" content="#0d1130">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main>
+  <h1>PuzzleBox</h1>
+  <div id="stage">
+    <canvas id="game"></canvas>
+    <div id="spots" role="group" aria-label="Things to touch"></div>
+  </div>
+  <nav class="ui top"><button id="back" type="button" hidden><span aria-hidden="true">&#9664;</span> Back</button></nav>
+  <div class="ui middle">
+    <p id="note" role="status"></p>
+    <button id="tilt" type="button" hidden>Use motion</button>
+    <button id="again" type="button" class="main" hidden>Try again</button>
+  </div>
+  <div class="ui bottom">
+    <button id="hint" type="button">Hint</button>
+    <button id="sound" type="button">Sound on</button>
+    <button id="restart" type="button" hidden>Start over</button>
+  </div>
+  <noscript>PuzzleBox needs JavaScript to run.</noscript>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
