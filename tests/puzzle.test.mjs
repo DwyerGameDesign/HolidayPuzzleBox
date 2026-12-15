@@ -222,22 +222,74 @@ test("every combination is valid, and they vary", () => {
   P = Z.state();
 });
 
-test("key: a full wind plays the song, half a wind plays the start, a nudge nothing", () => {
+test("every playthrough has a new song: four notes, both bells, never the same twice running", () => {
+  const seen = new Set();
+  let last = null;
+  times(30, () => {
+    Z.reset();
+    const tune = Z.SONG.join(" ");
+    assert.equal(Z.SONG.length, 4);
+    assert.ok(Z.SONG.includes("hi") && Z.SONG.includes("lo"));
+    assert.notEqual(tune, last);
+    seen.add((last = tune));
+  });
+  assert.ok(seen.size >= 5);
+  P = Z.state();
+});
+
+test("she sings as she lands, then again whenever she's left alone in the room", () => {
+  const SONG_TIME = 2.2;                       // first note after 0.15s, then 0.46s apart, and a little spare
+  const settle = () => { do run(DT); while (P.song); heard.length = 0; };   // let a song finish, start counting afresh
+  freeRobin();
+  run(7);
+  assert.equal(P.birdState, "lid");
+  assert.deepEqual(heard, Z.SONG, "once, by herself, as she lands");
+  settle();
+  run(5.5);
+  assert.equal(heard.length, 0, "she waits a while first");
+  run(0.5 + SONG_TIME);
+  assert.deepEqual(heard, Z.SONG, "left alone, she sings again");
+  settle();
+  ring(Z.SONG[0]); run(5);
+  assert.ok(heard.length === 0 && P.input.length === 1, "never over a half-rung answer");
+  run(1.5 + SONG_TIME);
+  assert.deepEqual(heard, Z.SONG, "an abandoned answer: she starts over");
+  settle();
+  go("window"); run(10);
+  assert.equal(heard.length, 0, "not while you're in a close-up");
+  go("room"); run(6 + SONG_TIME);
+  assert.deepEqual(heard.slice(0, 4), Z.SONG, "back in the room, she sings again");
+});
+
+test("key: any wind at all plays the whole song", () => {
   wind(1.4); run(3);
   assert.deepEqual(heard, [], "it just runs down while she's shut in");
   assert.equal(P.wind, 0);
   ring("hi", "lo", "hi", "hi"); run(2);
   assert.equal(P.birdState, "inside");
   robinOut();
-  wind(0.2); run(1);
-  assert.deepEqual(heard, []);
-  wind(0.68); run(2);
-  assert.deepEqual(heard, Z.SONG.slice(0, 2));
-  assert.ok(!P.sung);
+  const from = P.keyAngle;
+  wind(DT); run(3);
+  assert.deepEqual(heard, Z.SONG, "a nudge is enough");
+  assert.ok(P.sung && P.wind === 0 && !P.song);
+  assert.ok(Math.abs(P.keyAngle - from) < 1e-9, "the key runs back to where it was, never past or forward");
+  heard.length = 0;
+  wind(0.34); run(3);
+  assert.deepEqual(heard, Z.SONG);
   heard.length = 0;
   wind(1.4); run(3);
   assert.deepEqual(heard, Z.SONG);
   assert.ok(P.sung && P.wind === 0 && !P.song);
+});
+
+test("key: half a turn winds it fully and plays the whole song", () => {
+  robinOut();
+  const from = P.keyAngle;
+  Z.windKey(DT); run(0.7, () => Z.windKey(DT));
+  assert.equal(P.wind, 1);
+  assert.ok(Math.abs(P.keyAngle - from - Math.PI) < 1e-9, "a full wind is half a turn of the key");
+  Z.releaseKey(); run(3);
+  assert.deepEqual(heard, Z.SONG);
 });
 
 test("key: grabbing it again stops the song", () => {
@@ -251,9 +303,9 @@ test("key: grabbing it again stops the song", () => {
 
 test("bells: a wrong one is refused, the right ones send her to the ribbon", () => {
   robinOut();
-  ring("lo"); run(2);
+  ring(Z.SONG[0] === "hi" ? "lo" : "hi"); run(2);
   assert.ok(P.birdState === "lid" && heard.length === 0);
-  ring("hi", "lo", "hi", "hi"); run(0.6);
+  ring(...Z.SONG); run(0.6);
   assert.equal(P.view, "bow");
   run(4);
   assert.ok(P.birdState === "ready" && P.ribbon?.tied && P.view === "room" && !P.cine);

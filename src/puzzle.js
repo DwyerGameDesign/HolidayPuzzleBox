@@ -9,7 +9,7 @@ import { Save } from "./save.js";
 import { Maze } from "./maze.js";
 import * as Ribbon from "./ribbon.js";
 
-export const SONG = ["hi", "lo", "hi", "hi"];
+export const SONG = ["hi", "lo", "hi", "hi"];                       // the robin's song; re-picked on every reset
 export const CODE = ["star", "tree", "cane"];                       // left, middle and right reel; re-picked on every reset
 export const SYMBOLS = ["star", "flake", "tree", "bell", "cane"];   // the order they come round on a reel
 export const BIRD_INSIDE = { x: 238, y: 129 };   // asleep behind the dial door
@@ -23,8 +23,10 @@ const CANDLE_MIN = 0.1, CANDLE_START = 0.2;
 const CANDLE_FADE = 0.25;     // how far outside that band the shadows blur away completely
 const DIAL_MARK = 45;         // degrees between the numbers on the dial (1 at the top, up to 8)
 const DIAL_REST = 0.35;       // pause this long on a number to enter it
-const WIND_TIME = 1.3;        // seconds of holding the key for a full wind
+const WIND_TIME = 0.65;       // seconds of holding the key for a full wind
+const WIND_TURN = Math.PI;    // how far the key turns for a full wind: half a turn plays the whole song
 const NOTE_GAP = 0.46;        // between the notes as it unwinds
+const IDLE_SING = 6;          // left alone on the bow this long, she sings her song again by herself
 const TICK = 1 / 12;          // how much of an object's travel passes between ticks
 
 let P = null;
@@ -70,11 +72,21 @@ function newCode(start) {
   });
 }
 
+// A new song for the robin, filled into SONG in place: four notes with both bells in it,
+// and never the same tune as last time.
+function newSong() {
+  const last = SONG.join(" ");
+  do {
+    for (let i = 0; i < SONG.length; i++) SONG[i] = Math.random() < 0.5 ? "hi" : "lo";
+  } while (!SONG.includes("hi") || !SONG.includes("lo") || SONG.join(" ") === last);
+}
+
 export function reset() {
   Anim.clear();
   Maze.reset();
   const startReels = [1, 3, 1];
   newCode(startReels);
+  newSong();
   P = {
     time: 0, started: null, elapsed: null,
     candleLit: false, light: 0, candleH: CANDLE_START, focused: false, lighting: false,
@@ -86,7 +98,7 @@ export function reset() {
     birdAwake: false, birdState: "inside", birdX: BIRD_INSIDE.x, birdY: BIRD_INSIDE.y,
     flap: false, birdWobble: 0, crouch: 0, peck: 0,
     // the wind-up key: how wound it is, the angle it's drawn at, and the notes it still has to play
-    wind: 0, keyAngle: 0, song: null, singT: 0, bulb: null, bulbT: 0, sung: false, input: [], deafT: 0,
+    wind: 0, keyAngle: 0, idleSingT: IDLE_SING, song: null, singT: 0, bulb: null, bulbT: 0, sung: false, input: [], deafT: 0,
     window: 0, windowOpen: false, latchOpen: false, latchTurn: 0, windowShake: 0, gustT: 0,
     tugT: 1, ribbon: null, goneT: null,
     popping: false, lidAjar: false, lidLift: 0, lid: 0, leak: 0, rays: 0, inner: 0, bow: 1, popCard: 0, popTrees: 0,
@@ -479,8 +491,9 @@ function birdFlyUp() {
       Sfx.chirp("hi");
       squash(1);
       shake("lidShake", 0.4, 0.2);
-      // the window's already open: she's off, without the ribbon
+      // the window's already open: she's off, without the ribbon. Otherwise she sings her song soon after.
       if (P.windowOpen) Anim.after(0.8, birdLeave);
+      else P.idleSingT = 0.8;
     }, "in");
   }, "out");
 }
@@ -491,20 +504,25 @@ export function windKey(dt) {
   markStart();
   P.held.key = true;
   P.song = null;
+  P.idleSingT = IDLE_SING;
   const was = P.wind;
   P.wind = Math.min(1, P.wind + dt / WIND_TIME);
-  P.keyAngle += (P.wind - was) * Math.PI * 4;
+  P.keyAngle += (P.wind - was) * WIND_TURN;
   if (ticked("key", P.wind - was, 1 / 16)) Sfx.ratchet(P.wind);
   if (P.wind === 1 && was < 1) Sfx.click();
 }
 
-/** Let the key go: it unwinds, and once the robin is out she sings as much of the song as it was wound for. */
+/** Let the key go: it unwinds, and once the robin is out any wind at all has her sing the whole song. */
 export function releaseKey() {
   if (!P.held.key) return;
   P.held.key = false;
-  const notes = Math.floor(P.wind * SONG.length + 0.06);
-  if (P.birdState !== "lid" || notes < 1) return;
-  P.song = { i: 0, n: notes, t: 0.15 };
+  if (P.birdState !== "lid" || P.wind <= 0) return;
+  startSong();
+}
+
+// She sings the whole song through; a half-rung answer starts over.
+function startSong() {
+  P.song = { i: 0, n: SONG.length, t: 0.15 };
   P.input = [];
 }
 
@@ -530,6 +548,7 @@ export function ringBell(which) {
   particle("note", which === "hi" ? 262 : 140, 60, 10 * dir, -14, 0.9, { hi: which === "hi" });
 
   if (P.birdState !== "lid" || P.deafT > 0 || P.song) return;
+  P.idleSingT = IDLE_SING;          // she won't start singing over an answer
   P.input.push(which);
   const i = P.input.length - 1;
   if (which !== SONG[i]) {
@@ -855,9 +874,10 @@ export function update(dt) {
   // the key runs down, with the notes spread along the way
   if (!P.held.key && P.wind > 0) {
     const s = P.song, was = P.wind;
+    // while she sings it eases down with the notes left, but never winds back up after a short wind
     P.wind = Math.max(s ? (s.n - s.i) / SONG.length - 0.25 : 0, P.wind - dt * (s ? 0.25 / NOTE_GAP : 1.1));
-    P.wind = Math.max(0, P.wind);
-    P.keyAngle -= (was - P.wind) * Math.PI * 4;
+    P.wind = Math.max(0, Math.min(was, P.wind));
+    P.keyAngle -= (was - P.wind) * WIND_TURN;
     if (!s && ticked("key", was - P.wind, 1 / 10)) Sfx.tick();
   }
   if (P.song) {
@@ -867,6 +887,12 @@ export function update(dt) {
       P.song.t = NOTE_GAP;
       if (P.song.i >= P.song.n) P.song = null;
     }
+  }
+  // left alone on the bow, she sings it again by herself; only out in the room, where the lights can be seen
+  if (P.song || P.held.key || P.wind > 0 || P.deafT > 0 || P.cine || P.jam || P.birdState !== "lid") {
+    P.idleSingT = IDLE_SING;
+  } else if (P.view === "room" && (P.idleSingT -= dt) <= 0) {
+    startSong();
   }
 
   // the dial settles onto a number once it rests, which enters it

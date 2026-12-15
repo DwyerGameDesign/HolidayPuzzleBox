@@ -181,7 +181,7 @@ export async function startTilt() {
 function press(id) {
   const s = spots(Z.state()).find((q) => q.id === id);
   if (s?.tap) s.tap();
-  else if (s?.hold) autoHold = 1.35;
+  else if (s?.hold) autoHold = 0.7;
 }
 
 /** Line the buttons up with the spots on screen. */
