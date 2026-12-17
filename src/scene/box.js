@@ -1,7 +1,7 @@
 // The present and everything built into it.
 
 import { clamp, scale } from "../../pixelfx/core/index.js";
-import { SYMBOLS } from "../puzzle.js";
+import { SYMBOLS, MOUSEHOLE, SIDEPORT } from "../puzzle.js";
 import { Maze } from "../maze.js";
 import { bayer } from "./draw.js";
 import { drawSymbol } from "./symbols.js";
@@ -200,6 +200,37 @@ function drawDoor(g, P, t) {
   }
 }
 
+// ---------------------------------------------------------------- the side window and its marble
+
+/** A small silver ball with a shine. */
+export function silverBall(g, x, y, r) {
+  g.disk(x, y, r + g.hair, INK);
+  g.disk(x, y, r, (px, py) => {
+    const d = (px - x + r * 0.3) ** 2 + (py - y + r * 0.3) ** 2;
+    return d < r * 0.6 ? SNOW[3] : d < r * 2.2 ? SNOW[2] : d < r * 5 ? SNOW[1] : SNOW[0];
+  });
+  g.disk(x - r * 0.35, y - r * 0.4, Math.max(0.6, r * 0.22), WHITE);
+}
+
+// The little round window in the box's right side. After the maze the marble sits behind it; touched, a brass magnet
+// comes down onto it.
+function drawSideport(g, P, ox) {
+  const x = SIDEPORT.x + ox, y = SIDEPORT.y, r = SIDEPORT.r;
+  brassRing(g, x, y, r + 1.6, BRASS[3], 1.5);
+  g.disk(x, y, r, WOOD[0]);
+  if (P.marble === "side" || P.marble === "hooked") {
+    silverBall(g, x, y + 1, 3.4);
+    if (P.marble === "hooked") {
+      g.box(x - 1.4, y - r, 2.8, 2.8, INK);
+      g.box(x - 0.9, y - r, 1.8, 2.2, RED[2]);
+    }
+  }
+  g.soft = 0.25;
+  g.disk(x, y, r, SNOW[1]);
+  g.soft = 0;
+  g.stroke(x - 3, y - 0.5, x - 1, y - 2.6, 0.8, WHITE);
+}
+
 // ---------------------------------------------------------------- key, knobs, bells
 
 function drawKey(g, P) {
@@ -301,11 +332,12 @@ function drawTray(g, P, ox, oy) {
   g.disk(ox + hole.x, oy + hole.y, 3.9, BRASS[3]);
   g.disk(ox + hole.x, oy + hole.y, 3.1, INK);
   drawSymbol(g, "star", ox + hole.x - 8, oy + hole.y, 2, { flat: GOLD[4] });
+  const isWall = (ch) => ch === "#" || ch === "^" || (ch >= "a" && ch <= "z");
   Maze.MAP.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
-      if (row[c] !== "#") continue;
+      if (!isWall(row[c])) continue;
       let e = c;
-      while (row[e + 1] === "#") e++;
+      while (isWall(row[e + 1])) e++;
       const x = ox + c * T, y = oy + r * T, w = (e - c + 1) * T;
       g.box(x, y, w, T, WOOD[3]);
       const open = Maze.MAP[r - 1]?.[c + (e > c ? 1 : 0)] === "." || Maze.MAP[r - 1]?.[e] === ".";
@@ -313,8 +345,31 @@ function drawTray(g, P, ox, oy) {
       if (Maze.MAP[r + 1]?.[c] === "." || Maze.MAP[r + 1]?.[e] === ".") g.box(x, y + T - 0.7, w, 0.7, WOOD[1]);
       c = e;
     }
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c], x = ox + c * T, y = oy + r * T;
+      if (ch === "^") {
+        // where the marble drops in from the works: a dark chute in the ceiling
+        g.box(x + 1, y, 2, 3.2, INK);
+      } else if (Maze.LINKS[ch]) {
+        // a wall button: brass, pushed into the wall while it's pressed
+        const dir = c === 0 ? -1 : 1, push = (Maze.pressed[ch] || 0) * 1.6 * dir;
+        const bx = dir < 0 ? x + 1.2 + push : x + push;
+        g.box(bx, y + 0.5, 2.8, T - 1, INK);
+        g.box(bx + 0.4, y + 0.9, 2, T - 1.8, BRASS[r % 3 === 1 ? 4 : 3]);
+      } else if (ch >= "1" && ch <= "9" && row[c - 1] !== ch) {
+        // a gate: a brass bar across the gap that slides away into the floor on its right
+        const gate = +ch, w = 2 * T, bw = w * (1 - Maze.gateAnim[gate]);
+        g.box(x, y, w, T, INK);
+        if (bw > 0.3) {
+          g.box(x + w - bw, y, bw, T, BRASS[2]);
+          g.box(x + w - bw, y, bw, 1, BRASS[4]);
+        }
+        // little rivets beside it, one per gate number, so the gates can be told apart
+        for (let i = 1; i <= gate; i++) g.disk(x + w + 1.2 * i, y - 0.9, 0.45, GOLD[4]);
+      }
+    }
   });
-  if (Maze.state !== "goal") {
+  if (Maze.state === "rolling" || Maze.state === "falling") {
     const r = 2.9 * Maze.size, x = ox + Maze.x, y = oy + Maze.y;
     if (r > 0.4) {
       g.disk(x, y, r + g.hair * 0.5, INK);
@@ -467,6 +522,13 @@ export function drawBox(g, P, t) {
   drawFlint(g, P, bx);
   drawKnob(g, P, "lo");
   drawKnob(g, P, "hi");
+  drawSideport(g, P, ox);
+  // a little arch at the foot of the box front, where a marble could roll in
+  const mh = MOUSEHOLE.x + ox;
+  g.oval(mh, MOUSEHOLE.y - 6, 6.6, 6.6, INK);
+  g.box(mh - 6.6, MOUSEHOLE.y - 6, 13.2, 6, INK);
+  g.oval(mh, MOUSEHOLE.y - 6, 5.4, 5.4, SHADE);
+  g.box(mh - 5.4, MOUSEHOLE.y - 6, 10.8, 6, SHADE);
   drawDrawer(g, P, t);
   if (P.lid > 0.21) g.lamp(200, BOX.y, 90, FLAME[1], 0.3 * P.rays);
   if (P.birdState !== "inside") {

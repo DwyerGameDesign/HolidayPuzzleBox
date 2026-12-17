@@ -9,7 +9,7 @@ import { state, wick } from "../puzzle.js";
 import { Fx } from "../fx.js";
 import { Save } from "../save.js";
 import { Cam } from "./draw.js";
-import { drawRoom } from "./room.js";
+import { drawRoom, drawBauble, drawLooseMarble } from "./room.js";
 import { drawBox, BOX } from "./box.js";
 import { drawRobot } from "./robot.js";
 import { GOLD, FLAME, CREAM, BELL, RED, SNOW, WOOD, INK, WHITE } from "./palette.js";
@@ -200,6 +200,8 @@ export function render(t) {
   drawEffects(g, true);
   g.reset();
   drawBox(g, P, t);
+  drawBauble(g, P, t);
+  drawLooseMarble(g, P);
   drawParticles(g, P);
   drawEffects(g, false);
   g.reset();

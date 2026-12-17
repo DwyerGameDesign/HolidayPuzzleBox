@@ -166,12 +166,27 @@ export async function startTilt() {
     if (DeviceOrientationEvent.requestPermission && (await DeviceOrientationEvent.requestPermission()) !== "granted") return false;
   } catch { return false; }
   tilting = true;
+  let was = null;
   addEventListener("deviceorientation", (e) => {
-    if (e.gamma === null || grab || !trayLive() || Z.state().view !== "drawer") return void (tiltBase = null);
+    const P = Z.state();
+    // the tray in its close-up; out in the room, the marble on the wall run, or else the bauble by a lit candle
+    const what = e.gamma === null || grab ? null
+      : trayLive() && P.view === "drawer" ? "tray"
+      : P.view === "room" && P.marble === "run" ? "run"
+      : P.view === "room" && P.candleLit && P.marble === "hanging" ? "bauble" : null;
+    if (what !== was) {
+      if (was === "bauble") Z.tiltBauble(0);
+      if (was === "run") Z.tiltRun(0);
+      tiltBase = null;
+      was = what;
+    }
+    if (!what) return;
     const turn = screen.orientation?.angle ?? window.orientation ?? 0;
     const v = turn === 90 ? e.beta : turn === 270 || turn === -90 ? -e.beta : e.gamma;
     tiltBase ??= v;                       // however it's being held is level
-    Z.leanTray((v - tiltBase) / 16);
+    if (what === "tray") Z.leanTray((v - tiltBase) / 16);
+    else if (what === "run") Z.tiltRun((v - tiltBase) / 18);
+    else Z.tiltBauble((v - tiltBase) / 20);
   });
   return true;
 }

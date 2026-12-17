@@ -7,6 +7,7 @@ import { Fx } from "./fx.js";
 import { Sfx } from "./sfx.js";
 import { Save } from "./save.js";
 import { Maze } from "./maze.js";
+import { WallRun } from "./wallrun.js";
 import * as Ribbon from "./ribbon.js";
 
 export const SONG = ["hi", "lo", "hi", "hi"];                       // the robin's song; re-picked on every reset
@@ -28,6 +29,16 @@ const WIND_TURN = Math.PI;    // how far the key turns for a full wind: half a t
 const NOTE_GAP = 0.46;        // between the notes as it unwinds
 const IDLE_SING = 6;          // left alone on the bow this long, she sings her song again by herself
 const TICK = 1 / 12;          // how much of an object's travel passes between ticks
+// the bauble on its thread: the maze's marble
+export const THREAD = { x: 60, top: 9, len: 95 };  // pivot on the wire, and thread length to the bauble's cap
+export const BAUBLE_R = 5;
+export const MOUSEHOLE = { x: 133, y: TABLE_Y };   // the little arch in the box front, at table level
+export const SIDEPORT = { x: 266, y: 141, r: 5 };  // the little round window in the box's right side
+const BURN_H = 0.93;          // below this the flame can't reach above the bauble to the thread (for the hints)
+const BURN_TIME = 1.2;        // seconds of flame on the thread to burn it through
+const SWING_MAX = (15 * Math.PI) / 180;   // how far a full tilt swings the bauble
+const THREAD_HIT = 5;         // px either side of the flame that still catches the thread
+const WINDOW_CRACK = 0.2;     // how far the window gives while its hook still holds it
 
 let P = null;
 /** Set by the page: told about moments worth a big effect, as (name, x, y). */
@@ -93,6 +104,11 @@ export function reset() {
     shutter: 0, shutterV: 0, shutterUp: false,
     reel: startReels, reelV: [0, 0, 0], slotShake: 0,        // reel positions are counted in symbols
     drawerUnlocked: false, latch: 0, drawer: 0, drawerOpen: false, give: 0, pushed: 0,
+    // the marble: a bauble hung on a thread by the candle until the flame burns it free, then through the maze,
+    // out of the side window and up the wall run to knock the window's hook off
+    marble: "hanging", thread: 0, swingA: 0, swingV: 0, swingWant: 0,
+    bx: THREAD.x, by: THREAD.top + THREAD.len + BAUBLE_R + 2, bvx: 0, bvy: 0, bounces: 0, burnT: 0,
+    mx: 0, my: 0, mvx: 0, mvy: 0, windowLatched: true, hookUp: 0,
     mazeDone: false, combo: [], slip: 0,
     dial: 0, dialIn: 0, dialIdle: 0, dialMoved: false, door: 0, doorShake: 0,
     birdAwake: false, birdState: "inside", birdX: BIRD_INSIDE.x, birdY: BIRD_INSIDE.y,
@@ -115,11 +131,29 @@ export function reset() {
     snoreT: 1.5, smokeT: 0.5, moteT: 0.3, glintT: 0,
   };
   Maze.onGoal = mazeGoal;
+  WallRun.reset();
+  WallRun.onTop = latchFree;
   hooks.reset();
 }
 
 /** Reset behind an iris wipe. */
 export const requestReset = () => Fx.irisTo(reset);
+
+// She flew off without the ribbon: put her back on the bow with the window shut. Everything solved before her stays
+// solved, and the clock keeps running.
+function restoreRobin() {
+  Anim.clear();
+  Object.assign(P, {
+    jam: null, jamT: 0, birdState: "lid", birdAwake: true, birdX: BIRD_HOME.x, birdY: BIRD_HOME.y,
+    flap: false, goneT: null, ribbon: null, bow: 1, crouch: 0, peck: 0, birdWobble: 0,
+    window: 0, windowOpen: false, latchOpen: false, latchTurn: 0, windowShake: 0,
+    song: null, input: [], wind: 0, keyAngle: 0, deafT: 0, singT: 0, bulbT: 0, idleSingT: 0.8,
+    view: "room", shown: null, zoom: 0, cine: false, particles: [], held: {}, boxShake: 0, lidShake: 0,
+  });
+  hooks.reset();
+}
+/** Call her back behind an iris wipe, after she's flown off empty-beaked. */
+export const requestRestore = () => Fx.irisTo(restoreRobin);
 
 /** Is the player locked out right now? */
 export const locked = () => !P || !!P.jam || P.solved || P.popping || P.cine || Fx.busy();
@@ -395,7 +429,108 @@ export function pullDrawer(d) {
   Sfx.slide();
   hitFx(0.03, 1, 0.12);
   dust(160, 240, 238, 5);
-  Anim.after(0.3, () => Maze.start());
+  Anim.after(0.3, marbleIn);
+}
+
+// ---------------------------------------------------------------- the bauble on its thread
+
+// A silver bauble hangs on a thread from the fairy lights, just left of the candle. It's the maze's marble. Tilting
+// swings it. With the candle all the way up the flame reaches past the bauble to the thread, so swinging the thread
+// into the flame and holding it there burns it through: the bauble flies off, bounces, and rolls into the little hole
+// in the box front and down through the works into the tray.
+
+/** How hard it's tilted, -1 (left) .. 1 (right, toward the flame). Held only while the player tilts it. */
+export function tiltBauble(k) {
+  if (!P) return;
+  P.swingWant = locked() ? 0 : clamp(k, -1, 1) * SWING_MAX;
+}
+
+/** The bauble's centre and the end of its thread, swung out by the pendulum. */
+export function baublePos() {
+  const a = P.swingA, d = THREAD.len + BAUBLE_R + 2;
+  return [THREAD.x + d * Math.sin(a), THREAD.top + d * Math.cos(a), THREAD.x + THREAD.len * Math.sin(a), THREAD.top + THREAD.len * Math.cos(a)];
+}
+
+/** The tip of the flame. */
+export function flameTip() {
+  const [wx, wy] = wick();
+  return [wx, wy + 1 - 20 * Math.min(1, P.light)];
+}
+
+/** Is the flame on the thread right now? The thread only runs above the bauble, so the flame's tip has to reach above
+ *  the thread's end, and the thread has to pass through the flame there. */
+export function burning() {
+  if (P.marble !== "hanging" || !P.candleLit || P.light < 0.5 || P.jam || P.solved) return false;
+  const [fx, fy] = flameTip(), ey = baublePos()[3];
+  if (fy > ey - 1.5) return false;
+  const y = Math.min(ey, fy + 2);
+  return Math.abs(THREAD.x + (y - THREAD.top) * Math.tan(P.swingA) - fx) <= THREAD_HIT;
+}
+
+// The marble is inside the box; once the drawer is out too, it drops into the tray and the maze is live.
+function marbleIn() {
+  if (!P.drawerOpen || P.marble !== "inside" || Maze.state !== "idle") return;
+  P.marble = "tray";
+  Sfx.plink();
+  Maze.start();
+}
+
+function snapThread() {
+  const [bx, by, ex, ey] = baublePos();
+  // it flies off the way it was swinging, up and over the candle
+  Object.assign(P, { marble: "falling", bx, by, bvx: Math.max(50, P.swingV * (THREAD.len + 7)), bvy: -40, bounces: 0 });
+  Sfx.release();
+  hitFx(0.04, 1, 0.15);
+  glints(ex, ey - 4, 6, 3);
+  cheer();
+}
+
+function updateBauble(dt) {
+  // the pendulum: pulled toward where the tilt says down, lightly damped, so it sways and settles
+  P.swingV += (-40 * (P.swingA - P.swingWant) - 2.5 * P.swingV) * dt;
+  P.swingA += P.swingV * dt;
+  if (P.marble === "hanging") {
+    if (burning()) {
+      P.thread += dt / BURN_TIME;
+      if ((P.burnT -= dt) <= 0) {
+        P.burnT = rnd(0.08, 0.16);
+        Sfx.tick();
+        const [tx, ty] = flameTip();
+        particle("spark", tx, ty + rnd(-2, 2), rnd(-30, 30), rnd(-60, -20), rnd(0.25, 0.5));
+        particle("smoke", tx, ty - 4, rnd(-4, 4), rnd(-18, -10), rnd(0.8, 1.2), { s: 1.5, grow: rnd(2, 3) });
+      }
+      if (P.thread >= 1) snapThread();
+    } else if (P.thread > 0) P.thread = Math.max(0, P.thread - dt * 0.5);     // a smoulder that goes cold
+  } else if (P.marble === "falling") {
+    P.bvy += 520 * dt;
+    P.by += P.bvy * dt;
+    P.bx = Math.min(MOUSEHOLE.x, P.bx + P.bvx * dt);
+    const floorY = TABLE_Y - BAUBLE_R;
+    if (P.by >= floorY) {
+      P.by = floorY;
+      Sfx.bump();
+      dust(P.bx - 6, P.bx + 6, TABLE_Y - 1, 3, 0.6);
+      if (P.bounces < 1) {
+        P.bounces++;
+        P.bvy *= -0.35;
+        P.bvx *= 0.6;
+      } else {
+        P.marble = "rolling";
+        P.bvy = 0;
+      }
+    }
+  } else if (P.marble === "rolling") {
+    P.bx += 55 * dt;
+    if (P.bx >= MOUSEHOLE.x) {
+      P.marble = "inside";
+      // it rattles down through the works
+      for (let i = 0; i < 4; i++) Anim.after(0.1 + i * 0.14, () => {
+        Sfx.roll();
+        shake("boxShake", 0.3, 0.1);
+      });
+      Anim.after(0.8, marbleIn);
+    }
+  }
 }
 
 /** Lean the marble tray, -1 (left) to 1 (right). */
@@ -420,6 +555,101 @@ export function mazeGoal() {
     Sfx.unlock();
     Anim.tween(P, "slip", 1, 0.45, () => { P.cine = false; }, "back");
   });
+  // and the marble itself turns up behind the little window in the box's right side
+  Anim.after(1.5, () => {
+    P.marble = "side";
+    Sfx.plink();
+    glints(SIDEPORT.x, SIDEPORT.y, 5, 3);
+  });
+}
+
+// ---------------------------------------------------------------- the marble, out of the box and up the wall
+
+// After the maze the marble sits behind a little round window in the box's right side. On the Playdate, folding the
+// crank away swings its magnet down onto it and pulling the crank out draws it out. Here: touch the window to catch it
+// on the magnet, then pull it out. It drops to the table and rolls to the foot of the wall run.
+
+/** Touch the side window: catch the marble on the magnet, or (caught) pull it out. */
+export function touchSideport() {
+  if (locked()) return;
+  if (P.marble === "side") hookMarble();
+  else if (P.marble === "hooked") pullMarble();
+}
+
+/** Drag the marble out of the side window, once it's caught. */
+export function dragSideport(d) {
+  if (locked() || P.marble !== "hooked" || d <= 0) return;
+  P.pulled = (P.pulled || 0) + d;
+  if (P.pulled > 0.4) pullMarble();
+}
+
+function hookMarble() {
+  markStart();
+  P.marble = "hooked";
+  P.pulled = 0;
+  Sfx.click();
+  Sfx.unlock();
+  shake("boxShake", 0.4, 0.15);
+  glints(SIDEPORT.x, SIDEPORT.y, 4, 2);
+}
+
+function pullMarble() {
+  Object.assign(P, { marble: "out", cine: true, mx: SIDEPORT.x, my: SIDEPORT.y, mvx: 70, mvy: -60, bounces: 0 });
+  Sfx.release();
+  hitFx(0.04, 1, 0.12);
+}
+
+/** Tilt the wall run, -1 (left) .. 1 (right). Held only while the player tilts it. */
+export function tiltRun(k) {
+  WallRun.want = locked() || P.marble !== "run" ? 0 : clamp(k, -1, 1);
+}
+
+/** The marble has knocked the window's hook off from underneath. */
+function latchFree() {
+  P.marble = "sill";
+  P.windowLatched = false;
+  WallRun.want = 0;
+  Sfx.clunk();
+  Sfx.release();
+  hitFx(0.06, 2, 0.2);
+  Anim.tween(P, "hookUp", 1, 0.35, null, "back");
+  shake("windowShake", 1, 0.3);
+  glints(345, 66, 10, 5);
+  hooks.effect("solve", 352, 90);
+  cheer();
+}
+
+function updateMarbleOut(dt) {
+  if (P.marble === "out") {
+    P.mvy += 520 * dt;
+    P.mx += P.mvx * dt;
+    P.my += P.mvy * dt;
+    const floorY = TABLE_Y - WallRun.R - 1;
+    if (P.my >= floorY) {
+      P.my = floorY;
+      if (P.bounces < 1) {
+        P.bounces++;
+        P.mvy *= -0.35;
+        Sfx.bump();
+        dust(P.mx - 4, P.mx + 4, TABLE_Y - 1, 2, 0.5);
+      } else {
+        P.mvy = 0;
+        P.mvx = Math.max(P.mvx, 45);
+      }
+      if (P.mx >= WallRun.RAILS[0].x1) {
+        P.marble = "run";
+        P.cine = false;
+        Sfx.roll();
+        WallRun.start();
+      }
+    }
+  } else if (P.marble === "run") {
+    WallRun.step(dt);
+    if (WallRun.bump > 0) {
+      Sfx.bump();
+      WallRun.bump = 0;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- dial lock
@@ -706,6 +936,24 @@ export function pushWindow(d) {
     return;
   }
   const was = P.windowOpen;
+  if (P.windowLatched) {
+    // it gives a crack, then the hook across the panes catches
+    if (P.window >= WINDOW_CRACK && d > 0) {
+      if (ticked("window", d, 0.2)) {
+        Sfx.rattle();
+        shake("windowShake", 1, 0.2);
+      }
+      return;
+    }
+    P.window = clamp(P.window + d, 0, WINDOW_CRACK);
+    if (P.window > 0 && P.window < WINDOW_CRACK && ticked("window", d)) Sfx.tick();
+    if (P.window >= WINDOW_CRACK) {
+      Sfx.clunk();
+      hitFx(0.04, 1, 0.12);
+      shake("windowShake", 1.2, 0.3);
+    }
+    return;
+  }
   P.window = clamp(P.window + d);
   if (P.window > 0 && P.window < 1 && ticked("window", d)) Sfx.tick();
   P.windowOpen = P.window > 0.999;
@@ -812,7 +1060,9 @@ export function letGo() {
   releaseKey();
   P.held = {};
   P.pushed = 0;
+  P.swingWant = 0;
   Maze.want = 0;
+  WallRun.want = 0;
 }
 
 export function update(dt) {
@@ -922,6 +1172,8 @@ export function update(dt) {
   }
   if (P.goneT !== null) P.goneT += dt;
   updateRibbon(dt);
+  updateBauble(dt);
+  updateMarbleOut(dt);
 
   if (P.windowOpen && (P.gustT -= dt) <= 0) {
     P.gustT = rnd(0.2, 0.45);
@@ -978,10 +1230,19 @@ function updateParticles(dt) {
 
 // ---------------------------------------------------------------- hints
 
+// the marble from the side window, on its way up the wall to the window's hook
+function marbleHint() {
+  if (P.marble === "side") return "A marble behind the little round window by the key. Touch the glass to catch it.";
+  if (P.marble === "hooked") return "Caught. Now pull it out.";
+  if (P.marble === "run") return "Tilt it up the wall, side to side, or use the arrow keys on it.";
+  return "Watch the wall.";
+}
+
 export function hintText() {
-  if (P.jam) return "She flew off empty-beaked. Keep the window shut until she has hold of something.";
+  if (P.jam) return "She flew off empty-beaked. Call her back, and keep the window shut until she has hold of something.";
   if (P.solved) return "Happy Holidays!";
   const v = P.view;
+  if (v === "window" && P.windowLatched && P.window > 0 && !P.mazeDone) return "Something's hooked it shut.";
   if (!P.drawerUnlocked) {
     if (!P.candleLit) return "Too dark to read the wall. Press the brass button beside the candle.";
     if (shadowFocus() < 1)
@@ -992,12 +1253,20 @@ export function hintText() {
     return "Roll each wheel to match the shadows, then press the check.";
   }
   if (!P.drawerOpen) return "Something low gave way. Pull it.";
-  if (!P.mazeDone) return "Lean the tray left and right. Follow the path down.";
+  if (!P.mazeDone && P.marble !== "tray") {
+    if (P.marble !== "hanging") return "Listen. Something's rolling about inside.";
+    if (!P.candleLit) return "Nothing to roll. Something shiny hangs by the candle, and a thread wants a flame.";
+    if (P.candleH < BURN_H) return "Nothing to roll. Something shiny hangs by the candle. Raise the candle all the way.";
+    return "Swing the bauble's thread into the flame: tilt, drag the bauble sideways, or hold the right arrow on it.";
+  }
+  if (!P.mazeDone) return "Each wall button slides some gates. Watch which, and plan before you drop.";
+  if (P.marble === "run") return marbleHint();
   if (P.birdState === "inside")
     return v === "door" ? "Turn the dial, and pause on each number." : "Three numbers, and a door with a dial. One is at the top.";
   if (P.birdState === "lid")
     return P.sung ? "Watch the lights as she sings. Ring it back on the bells." : "There's a key on the side of the box. Hold it, then let go.";
   if (P.birdState === "ready" && !P.windowOpen) {
+    if (P.windowLatched) return v === "window" ? "Something's hooked it shut, from below the sill." : marbleHint();
     if (v !== "window") return "She's ready to go. Find her a way out.";
     return P.latchOpen ? "Push the panes apart." : "Turn the catch first.";
   }

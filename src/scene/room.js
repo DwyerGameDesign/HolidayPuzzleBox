@@ -2,7 +2,9 @@
 
 import { clamp, mix, createFrame, clearFrame, painterFor } from "../../pixelfx/core/index.js";
 import * as snow from "../../pixelfx/fx/weather/snow.js";
-import { wick, speck, shadowFocus, CODE, CANDLE_OK, TABLE_Y } from "../puzzle.js";
+import { wick, speck, shadowFocus, flameTip, baublePos, CODE, CANDLE_OK, TABLE_Y, THREAD, BAUBLE_R } from "../puzzle.js";
+import { WallRun } from "../wallrun.js";
+import { silverBall } from "./box.js";
 import { bayer } from "./draw.js";
 import { drawSymbol } from "./symbols.js";
 import { WALL, WOOD, BRASS, GREEN, RED, CREAM, SNOW, NIGHT, FLAME, BELL, BULBS, INK, WHITE } from "./palette.js";
@@ -235,6 +237,81 @@ function drawWindow(g, P, t) {
   g.panel(w.x - 10, w.y + w.h + 4, w.w + 20, 6, INK, CREAM[2]);
   g.box(w.x - 9, w.y + w.h + 5, w.w + 18, 1.2, CREAM[4]);
   if (P.windowOpen) for (const [x, r] of [[12, 10], [30, 13], [52, 11]]) g.oval(w.x + x, w.y + w.h + 5, r, 2, SNOW[3]);
+  drawHook(g, P, t, pw);
+}
+
+// The iron hook that holds the panes shut, whatever the catch says: a bar across their meeting edges, pinned to the
+// left pane and hooked over a pin on the right. A rod runs from it down through the sill to a trigger tab underneath,
+// right at the top of the wall run. Knock the tab and the bar flips up off its pin.
+function drawHook(g, P, t, pw) {
+  const w = WINDOW, up = P.hookUp, jig = P.windowShake * sin(t * 70) * 1.2 * (1 - up);
+  const lx = w.x + pw - 8, rx = w.x + w.w - pw + 8, y = w.y + w.h - 14;
+  const a = up * (100 * PI / 180), ex = lx + cos(a) * 18, ey = y - sin(a) * 18 + jig;
+  const sill = w.y + w.h + 4, tx = w.x + w.w / 2 + 2;
+  if (up < 0.5) {
+    g.stroke(tx, y + 2, tx, sill, 2.2, INK);
+    g.stroke(tx, y + 2, tx, sill, 1, NIGHT[3]);
+  }
+  for (const px of [lx, rx]) {
+    g.disk(px, y, 2.4, INK);
+    g.disk(px, y, 1.6, BRASS[2]);
+  }
+  g.stroke(lx, y, ex, ey, 3.2, INK);
+  g.stroke(lx, y, ex, ey, 1.8, NIGHT[2]);
+  g.box(ex - 1.2, ey - 1, 2.4, 4 - 2 * up, INK);
+  // the trigger tab under the sill, knocked aside once the marble's hit it
+  const ta = up * (55 * PI / 180), bx = tx, by = sill + 6;
+  g.stroke(bx, by, bx + sin(ta) * 9, by + cos(ta) * 9, 3, INK);
+  g.stroke(bx, by, bx + sin(ta) * 9, by + cos(ta) * 9, 1.6, NIGHT[2]);
+  g.disk(bx, by, 1.8, INK);
+  g.disk(bx, by, 1.1, BRASS[3]);
+}
+
+// ---------------------------------------------------------------- the wall run
+
+// A little wooden zig-zag ball track on the wall between the box and the window, with hairpin cups at the turns.
+function drawWallRun(g, P) {
+  const R = WallRun.RAILS, plank = (x1, y1, x2, y2) => {
+    g.stroke(x1, y1 + 1.2, x2, y2 + 1.2, 4.6, INK);
+    g.stroke(x1, y1 + 1, x2, y2 + 1, 2.8, WOOD[2]);
+    g.stroke(x1, y1 + 0.2, x2, y2 + 0.2, 1, WOOD[4]);
+  };
+  R.forEach((r, i) => {
+    for (const u of [0.2, 0.8]) {
+      const px = r.x1 + (r.x2 - r.x1) * u, py = r.y1 + (r.y2 - r.y1) * u;
+      g.box(px - 1, py + 2, 2, 4, INK);
+      g.box(px - 0.5, py + 2, 1, 3.4, BRASS[3]);
+    }
+    plank(r.x1, r.y1, r.x2, r.y2);
+    const nx = R[i + 1];
+    if (nx) {
+      // the hairpin cup: a curved lip round the outside of the turn
+      const side = r.x2 > r.x1 ? 1 : -1, cy = (r.y2 + nx.y1) / 2, rr = (r.y2 - nx.y1) / 2 + 2, pts = [];
+      for (let k = 0; k <= 10; k++) {
+        const q = -PI / 2 + (k / 10) * PI;
+        pts.push([r.x2 + side * cos(q) * rr * 0.9, cy + sin(q) * rr + 1]);
+      }
+      g.path(pts, 4.6, INK);
+      g.path(pts, 2.8, WOOD[2]);
+    }
+  });
+  // the cup at the foot
+  const f = R[0], pts = [];
+  for (let k = 0; k <= 8; k++) {
+    const q = PI / 2 + (k / 8) * PI;
+    pts.push([f.x1 + cos(q) * 6, f.y1 - 3 + sin(q) * 6]);
+  }
+  g.path(pts, 4.6, INK);
+  g.path(pts, 2.8, WOOD[2]);
+}
+
+/** The marble once it's out of the box: falling to the table, on the wall run, or resting at the top. */
+export function drawLooseMarble(g, P) {
+  if (P.marble === "out") silverBall(g, P.mx, P.my, WallRun.R);
+  else if (P.marble === "run" || P.marble === "sill") {
+    const [x, y] = WallRun.pos();
+    silverBall(g, x, y, WallRun.R);
+  }
 }
 // the effect writes straight to its frame, past any clip, so it gets a frame the size of the glass, then a copy over
 let glass = createFrame(1, 1);
@@ -309,10 +386,45 @@ function drawCandle(g, P, t) {
   g.lamp(cx, foot - H * 0.5, 100 * lit, FLAME[0], 0.13);
 }
 
+/** The silver bauble on its thread from the fairy lights; later, dropping and rolling for the box. */
+export function drawBauble(g, P, t) {
+  const r = BAUBLE_R;
+  let bx, by;
+  if (P.marble === "hanging") {
+    let ex, ey;
+    [bx, by, ex, ey] = baublePos();
+    g.stroke(THREAD.x, THREAD.top, ex, ey, Math.max(0.8, g.hair), CREAM[2]);
+    if (P.thread > 0.02) {
+      // scorched where the flame has been at it, and glowing
+      const sy = Math.max(THREAD.top + 4, Math.min(ey - 1, flameTip()[1] + 2)), sx = THREAD.x + (sy - THREAD.top) * Math.tan(P.swingA);
+      g.box(sx - 1, sy - 2, 2, 4, INK);
+      g.lamp(sx, sy, 6 + 6 * P.thread, FLAME[1], 0.5 * P.thread * (0.7 + 0.3 * sin(t * 30)));
+      g.disk(sx, sy, 0.8 + P.thread, FLAME[2]);
+    }
+  } else {
+    // the stub of burnt thread still hangs from the lights
+    g.stroke(THREAD.x, THREAD.top, THREAD.x + sin(t * 1.3), THREAD.top + THREAD.len - 30, Math.max(0.8, g.hair), CREAM[1]);
+    if (P.marble !== "falling" && P.marble !== "rolling") return;
+    bx = P.bx;
+    by = P.by;
+  }
+  // cap and loop, then the ball: silver, with a highlight
+  g.box(bx - 2.2, by - r - 2.2, 4.4, 3, INK);
+  g.box(bx - 1.6, by - r - 1.6, 3.2, 2, BRASS[4]);
+  g.disk(bx, by, r + g.hair, INK);
+  g.disk(bx, by, r, (px, py) => {
+    const d = (px - bx + 1.5) ** 2 + (py - by + 1.5) ** 2;
+    return d < 4 ? SNOW[3] : d < 14 ? SNOW[2] : d < 30 ? SNOW[1] : SNOW[0];
+  });
+  g.disk(bx - 1.6, by - 1.8, 1, WHITE);
+  if (P.candleLit) g.lamp(bx, by, 9, FLAME[2], 0.12 * P.light);
+}
+
 export function drawRoom(g, P, t) {
   drawWall(g, P, t);
   drawTable(g, P);
   drawFairyLights(g, P, t);
   drawWindow(g, P, t);
+  drawWallRun(g, P);
   drawCandle(g, P, t);
 }

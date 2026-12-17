@@ -9,6 +9,7 @@ import { Fx } from "../src/fx.js";
 import { Sfx } from "../src/sfx.js";
 import { Save } from "../src/save.js";
 import { Maze } from "../src/maze.js";
+import { WallRun } from "../src/wallrun.js";
 
 let P;
 const heard = [];
@@ -33,13 +34,28 @@ function setReel(i, sym) {
   while (Z.reelSymbol(i) !== sym) { Z.spinReel(i, 1); Z.flickReel(i, 0); run(0.3); }
 }
 function solveCode() { Z.CODE.forEach((s, i) => setReel(i, s)); Z.checkCode(); run(4.5); }
-function openDrawer() { times(40, () => { Z.pullDrawer(0.05); run(DT); }); Z.letGo(); run(0.5); }
+const pull = (n = 40) => { times(n, () => { Z.pullDrawer(0.05); run(DT); }); Z.letGo(); run(0.2); };
+function openDrawer() { pull(); run(0.5); }
+// lit, all the way up, and the bauble swung over until the flame burns its thread through
+function burnThread() {
+  if (!P.candleLit) { Z.strikeFlint(); run(0.5); }
+  Z.raiseCandle(1);
+  run(3, () => Z.tiltBauble(1));
+  Z.letGo();
+}
+// right, left, right: up the wall run to the window's hook
+function climbWall(seconds = 10) {
+  run(seconds, () => { if (P.marble === "run") Z.tiltRun(WallRun.rail === 1 ? -1 : 1); });
+  Z.letGo();
+}
+// lean the tray this way for a while
+const tray = (seconds, k) => { run(seconds, () => Z.leanTray(k)); Z.letGo(); };
 function dialTo(n, way = 1) { do Z.turnDial(45 * way); while (Z.dialNumber() !== n); run(0.6); }
 function wind(seconds) { run(seconds, () => Z.windKey(DT)); Z.releaseKey(); }
 function openWindow() { Z.flipLatch(); times(12, () => { Z.pushWindow(0.1); run(DT); }); Z.letGo(); }
 function robinOut() {
   Object.assign(P, { shutterUp: true, shutter: 1, drawerUnlocked: true, birdAwake: true, birdState: "lid",
-    birdX: Z.BIRD_HOME.x, birdY: Z.BIRD_HOME.y, door: 1 });
+    birdX: Z.BIRD_HOME.x, birdY: Z.BIRD_HOME.y, door: 1, windowLatched: false });
 }
 function freeRobin() {
   Z.mazeGoal(); run(2);
@@ -55,8 +71,10 @@ beforeEach(() => {
 });
 
 test("the whole box, start to finish", () => {
-  Z.strikeFlint(); run(0.5);
-  Z.raiseCandle(0.45);
+  burnThread();
+  run(3);
+  assert.equal(P.marble, "inside", "the bauble rolled into the box");
+  Z.raiseCandle(-0.35);
   assert.equal(Z.shadowFocus(), 1);
   go("room"); go("slot");
   shutterUp();
@@ -65,13 +83,18 @@ test("the whole box, start to finish", () => {
   openDrawer();
   assert.ok(P.drawerOpen);
   assert.equal(Maze.state, "rolling");
-  // steer toward the gap on each ledge by leaning the tray
-  run(30, () => {
-    const tx = Maze.y < 14 ? 60 : Maze.y < 26 ? 12 : 72;
-    Z.leanTray(0.08 * (tx - Maze.x) - 0.04 * Maze.vx);
-  });
+  // left button, drop, right button, drop, over the bridge
+  tray(1, -1); tray(2.5, 1); tray(3, -1); tray(3, 1); run(2);
   assert.ok(P.mazeDone, "marble home by leaning the tray");
-  go("room"); go("door");
+  go("room");
+  assert.equal(P.marble, "side", "the marble turns up behind the side window");
+  Z.touchSideport(); run(0.3);
+  assert.equal(P.marble, "hooked");
+  Z.touchSideport(); run(3);
+  assert.equal(P.marble, "run", "pulled out, it rolls to the foot of the wall run");
+  climbWall();
+  assert.ok(P.marble === "sill" && !P.windowLatched, "up the wall, it knocks the window's hook off");
+  go("door");
   for (const n of [...P.combo]) dialTo(n);
   run(7);
   assert.equal(P.birdState, "lid");
@@ -162,16 +185,84 @@ test("drawer: locked it only gives and springs back", () => {
   Z.letGo(); run(0.6);
   assert.ok(P.give < 0.01);
   P.drawerUnlocked = true;
-  Z.pullDrawer(0.3); Z.letGo(); run(0.5);
-  assert.ok(P.drawer > 0 && P.drawer < 1, "half out, it stays where it was left");
+  Z.pullDrawer(0.2); Z.letGo(); run(0.5);
+  assert.ok(P.drawer > 0 && P.drawer < 0.5, "part way out, it stays where it was left");
+  pull();
+  assert.ok(P.drawerOpen, "then it comes all the way");
+  run(1);
+  assert.ok(Maze.state === "idle" && P.marble === "hanging", "but with no marble the tray stays empty");
+});
+
+test("bauble: tilting swings it, and only a tall lit flame with the thread swung into it burns through", () => {
+  run(1.5, () => Z.tiltBauble(1));
+  assert.ok(P.swingA > 0.2, "it swings toward the flame");
+  run(1.5, () => Z.tiltBauble(-1));
+  assert.ok(P.swingA < -0.2, "and away");
+  run(2, () => Z.tiltBauble(1));
+  assert.ok(P.marble === "hanging" && P.thread === 0, "unlit");
+  Z.strikeFlint(); run(0.5);
+  run(3, () => Z.tiltBauble(1));
+  assert.ok(P.marble === "hanging" && P.thread === 0, "lit but short: the glass swings past");
+  Z.letGo();
+  Z.raiseCandle(1);
+  run(3);
+  assert.ok(P.marble === "hanging" && P.thread === 0, "tall but hanging straight");
+  run(3, () => Z.tiltBauble(0.4));
+  assert.ok(P.marble === "hanging" && P.thread === 0, "a little swing doesn't reach");
+  run(1.2, () => Z.tiltBauble(1));
+  assert.ok(P.marble === "hanging" && P.thread > 0.2, "swung into the flame, it smoulders");
+  Z.letGo(); run(3);
+  assert.ok(P.marble === "hanging" && P.thread === 0, "swing it away and it goes cold");
+  Z.raiseCandle(-0.1);
+  run(4, () => Z.tiltBauble(1));
+  assert.ok(P.marble === "hanging" && P.thread === 0, "not quite all the way up");
+  Z.raiseCandle(1);
+  run(2, () => Z.tiltBauble(1));
+  assert.notEqual(P.marble, "hanging", "long enough and it snaps");
+  Z.letGo(); run(4);
+  assert.ok(P.marble === "inside" && Maze.state === "idle", "it rolls into the box and waits");
+  P.drawerUnlocked = true;
+  go("drawer");
   openDrawer();
-  assert.ok(P.drawerOpen && Maze.state === "rolling");
+  run(1);
+  assert.ok(P.marble === "tray" && Maze.state === "rolling", "the drawer opens: the maze is live");
+});
+
+test("bauble: burned after the drawer's out, the marble still arrives", () => {
+  Object.assign(P, { drawerUnlocked: true, drawer: 1, drawerOpen: true });
+  burnThread();
+  run(5);
+  assert.ok(P.marble === "tray" && Maze.state === "rolling");
 });
 
 test("the slip waits to be read, and the marble alone doesn't open the door", () => {
   go("drawer");
   Z.mazeGoal(); run(2);
   assert.ok(P.slip === 1 && P.view === "drawer" && !P.cine && P.door === 0);
+});
+
+test("marble out: caught at the side window, pulled out, tilted up the wall to knock the window's hook off", () => {
+  Z.touchSideport(); run(0.5);
+  assert.equal(P.marble, "hanging", "nothing at the side window before the maze");
+  Z.mazeGoal(); run(2);
+  assert.equal(P.marble, "side");
+  Z.touchSideport(); run(0.3);
+  assert.equal(P.marble, "hooked", "touching the glass catches it on the magnet");
+  times(10, () => { Z.dragSideport(0.05); run(DT); });
+  assert.equal(P.marble, "out", "dragging it out pulls it");
+  run(3);
+  assert.ok(P.marble === "run" && !P.cine && WallRun.state === "rolling", "it rolls to the foot of the wall run");
+  run(2);
+  assert.ok(WallRun.rail === 0 && WallRun.s === 0, "untilted it sits in the cup");
+  let top = 0;
+  run(8, () => { Z.tiltRun(1); top = Math.max(top, WallRun.rail); });
+  assert.ok(top <= 1 && P.marble === "run", "one tilt never gets past the first turn");
+  Z.letGo(); run(6);
+  assert.ok(WallRun.rail === 1 && WallRun.s === 0, "let go at the turn and the cup there holds it");
+  climbWall();
+  assert.ok(P.marble === "sill" && !P.windowLatched, "right, left, right takes it to the top");
+  run(1);
+  assert.ok(P.hookUp > 0.9, "the hook flips up");
 });
 
 test("dial: pausing enters, passing over doesn't, either direction, progress is kept", () => {
@@ -313,7 +404,18 @@ test("bells: a wrong one is refused, the right ones send her to the ribbon", () 
   assert.ok(P.birdState === "ready" && !P.lidAjar && !P.jam, "she waits at a shut window");
 });
 
+test("window: hooked shut from the start, it only opens a crack", () => {
+  Z.flipLatch();
+  times(12, () => Z.pushWindow(0.1));
+  assert.ok(!P.windowOpen && P.window > 0.1 && P.window <= 0.2, "a crack, then the hook catches");
+  P.view = "window";
+  assert.match(Z.hintText(), /hooked/);
+  times(12, () => Z.pushWindow(-0.1));
+  assert.equal(P.window, 0, "and it shuts again");
+});
+
 test("window: it needs the catch undone, and it shuts again", () => {
+  P.windowLatched = false;
   times(12, () => Z.pushWindow(0.1));
   assert.equal(P.window, 0, "latched");
   Z.flipLatch();
@@ -334,16 +436,32 @@ test("trap: an open window loses a robin with nothing in her beak", () => {
   assert.equal(P.jam, "flown");
   Z.go("slot");
   assert.equal(P.view, "room");
+  Object.assign(P, { mazeDone: true, drawerOpen: true });
+  run(1.5);
+  Z.requestRestore(); run(1);
+  assert.ok(P.birdState === "lid" && P.birdAwake && !P.windowOpen && P.window === 0 && !P.latchOpen && !P.jam,
+    "called back: on the bow, window shut");
+  assert.ok(P.mazeDone && P.drawerOpen && P.shutterUp && !P.windowLatched, "nothing before her is lost");
+  heard.length = 0;
+  run(3);
+  assert.deepEqual(heard, Z.SONG, "and she sings again");
+  ring(...Z.SONG); run(5);
+  go("window"); openWindow(); run(5.5);
+  assert.ok(P.birdState === "gone" && P.lidAjar && !P.jam, "then the usual way out works");
 });
 
 test("trap: opened while she's asleep, she leaves the moment she's up", () => {
+  P.windowLatched = false;
   openWindow(); run(2);
   assert.ok(P.birdState === "inside" && !P.jam);
   freeRobin(); run(11);
   assert.equal(P.jam, "flown");
+  run(1); Z.requestRestore(); run(3);
+  assert.ok(P.birdState === "lid" && !P.windowOpen && !P.jam, "called back, the window's shut and she stays");
 });
 
 test("shutting the window again before she wakes is safe", () => {
+  P.windowLatched = false;
   openWindow(); run(1);
   times(12, () => Z.pushWindow(-0.1));
   freeRobin(); run(9);
@@ -364,15 +482,81 @@ test("lid: tied down until the bow goes, then heavy enough to sink back", () => 
   assert.ok(!P.solved);
 });
 
-test("maze: no way to lose the marble", () => {
-  for (const row of [8, 20, 32]) for (const tilt of [-0.6, 0.6]) {
-    Z.reset(); P = Z.state();
-    Maze.start();
-    Maze.x = 44; Maze.y = row;
-    times(150, () => { Maze.step(DT, tilt); Anim.update(DT); });
-    assert.ok(Maze.state === "rolling" || Maze.state === "goal" || Maze.state === "falling");
-    assert.ok(Maze.x > 0 && Maze.x < 80 && Maze.y > 0 && Maze.y < 40);
+// the gate maze as an abstract puzzle: ledge, which side of gate 1 on the top ledge, and the three gates
+function mazeMoves(st) {
+  const press = (b) => {
+    const g = [...st.g];
+    for (const n of Maze.LINKS[b]) g[n] = !g[n];
+    return { ...st, g };
+  };
+  const at = (lane, side, g = st.g) => ({ lane, side, g });
+  if (st.lane === 1) return [press(st.side === "L" ? "a" : "b"), st.g[1] ? at(2, "M") : at(1, st.side === "L" ? "R" : "L")];
+  if (st.lane === 2) return [press("c"), ...(st.g[2] ? [at(3, "L")] : [])];
+  return [st.g[3] ? at(1, "L") : "goal"];
+}
+const key = (st) => [st.lane, st.side, ...st.g.slice(1).map(Number)].join();
+function reach(from) {
+  const seen = new Map([[key(from), from]]), q = [from];
+  let win = false;
+  while (q.length) for (const m of mazeMoves(q.shift())) {
+    if (m === "goal") win = true;
+    else if (!seen.has(key(m))) { seen.set(key(m), m); q.push(m); }
   }
+  return { win, states: [...seen.values()] };
+}
+
+test("gate maze: solvable from every state you can get into", () => {
+  const start = { lane: 1, side: "L", g: [null, ...Maze.GATES_START] }, all = reach(start);
+  assert.ok(all.win);
+  for (const st of all.states) assert.ok(reach(st).win, "no dead ends: " + key(st));
+});
+
+test("gate maze: left button, drop, right button, drop, over the bridge", () => {
+  go("drawer");
+  Maze.start();
+  tray(1, -1);
+  assert.ok(Maze.gates[1] && !Maze.gates[3], "left button: gate 1 opens, the bridge shuts");
+  tray(1, -1);
+  assert.ok(Maze.gates[1], "held against it, it presses only once");
+  tray(2.5, 1);
+  assert.ok(Maze.y > 16 && Maze.gates[2], "down through gate 1, and the right button opens gate 2");
+  tray(3, -1);
+  assert.ok(Maze.y > 28, "down through gate 2");
+  tray(3, 1); run(1);
+  assert.ok(P.mazeDone);
+});
+
+test("gate maze: the obvious way falls in the pit, and the marble comes back, gates kept", () => {
+  go("drawer");
+  Maze.start();
+  tray(2.5, 1);
+  assert.ok(Maze.gates[1] && Maze.gates[2] && Maze.gates[3]);
+  tray(3, -1);
+  for (let i = 0; i < 120 && !Maze.losses; i++) { Z.leanTray(1); run(DT); }
+  Z.letGo();
+  assert.equal(Maze.losses, 1, "into the pit");
+  run(1.5);
+  assert.ok(Maze.state === "rolling" && Maze.y < 12 && Maze.gates[1] && Maze.gates[3], "back at the top, gates as they were");
+  assert.ok(!P.jam);
+});
+
+test("gate maze: a hard lean never wedges the marble in a ledge or gate", () => {
+  const inWall = (x, y) => [[x - 2.9, y], [x + 2.9, y], [x, y - 2.9], [x, y + 2.9], [x, y]].some(([px, py]) => {
+    const ch = Maze.tile(px, py);
+    return !(ch === "." || (ch >= "1" && ch <= "9" && Maze.gates[+ch]));
+  });
+  for (const gates of [[true, true, false], [false, false, true]])
+    for (const spot of [[40, 9], [8, 21], [60, 21], [40, 33]])
+      for (const gx of [-2, 2])
+        for (let delay = 0; delay <= 12; delay++) {
+          Maze.reset(); Maze.start();
+          gates.forEach((o, i) => { Maze.gates[i + 1] = o; });
+          [Maze.x, Maze.y] = spot;
+          for (let f = 1; f <= 60; f++) {
+            Maze.step(DT, f > delay ? gx : 0);
+            assert.ok(Maze.state !== "rolling" || !inWall(Maze.x, Maze.y));
+          }
+        }
 });
 
 test("there is always a hint", () => {

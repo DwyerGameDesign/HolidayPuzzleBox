@@ -22,7 +22,10 @@ const flint = (P) => ({
   id: "flint", label: P.candleLit ? "Flint button on the side of the box. Press to put the candle out" : "Flint button on the side of the box. Press to light the candle",
   ...FLINT, tap: Z.strikeFlint,
 });
-const candleKeys = { up: (dt) => Z.raiseCandle(dt * 0.45), down: (dt) => Z.raiseCandle(-dt * 0.45) };
+const candleKeys = {
+  up: (dt) => Z.raiseCandle(dt * 0.45), down: (dt) => Z.raiseCandle(-dt * 0.45),
+  left: () => Z.tiltBauble(-1), right: () => Z.tiltBauble(1),       // swing the bauble while held
+};
 
 // the loose lid, heaved up from the room or from its close-up
 const heave = (P) => ({
@@ -39,10 +42,11 @@ const VIEWS = {
       go("slot", "Look at the little shutter", "slot", SHUTTER.x - 4, SHUTTER.y - 4, 64, SHUTTER.h + 8),
       { ...flint(P), keys: candleKeys },
       {
-        id: "candle", label: `Candle, ${P.candleLit ? "lit" : "not lit"}. Up and down arrows change its height`,
+        id: "candle", label: `Candle, ${P.candleLit ? "lit" : "not lit"}. Up and down arrows change its height, left and right swing the bauble beside it`,
         x: 66, y: wickY - 22, w: 28, h: 200 - wickY,
         tap: Z.touchCandle,
         drag: (dx, dy) => Z.raiseCandle(-dy / 46),
+        lean: (dx) => Z.tiltBauble(dx / 16),
         keys: candleKeys,
       },
       P.birdState === "inside" && go("door", "Look at the door with the dial", "door", DOOR.x - 3, DOOR.y - 3, DOOR.w + 6, DOOR.h + 12),
@@ -50,6 +54,16 @@ const VIEWS = {
       go("window", "Look at the window", "window", WINDOW.x - 5, WINDOW.y - 5, WINDOW.w + 10, WINDOW.h + 16),
       P.lidAjar && { ...heave(P), tap: () => Z.go("lid") },
       { id: "key", label: "Wind-up key. Hold to wind, then let go", x: KEY.x - 7, y: KEY.y - 12, w: 18, h: 24, hold: Z.windKey },
+      (P.marble === "side" || P.marble === "hooked") && {
+        id: "sideport", label: P.marble === "side" ? "A marble behind a little round window. Touch to catch it" : "The marble, caught. Touch or drag right to pull it out",
+        x: Z.SIDEPORT.x - 9, y: Z.SIDEPORT.y - 9, w: 18, h: 18,
+        tap: Z.touchSideport, drag: (dx) => Z.dragSideport(dx / 20),
+      },
+      P.marble === "run" && {
+        id: "wallrun", label: "The marble on the wall run. Left and right arrows tilt it up", x: 290, y: 92, w: 106, h: 84,
+        lean: (dx) => Z.tiltRun(dx / 14),
+        keys: { left: () => Z.tiltRun(-1), right: () => Z.tiltRun(1) },
+      },
       ...knobs(),
       ...(P.lidAjar ? [] : ["lo", "hi"].map((which) => {
         const b = BELLS[which];
@@ -85,6 +99,7 @@ const VIEWS = {
       keys: { down: (dt) => Z.pullDrawer(dt * 0.9) },
     }];
     if (P.mazeDone) return [{ id: "slip", label: `A slip of paper with three numbers: ${P.combo.join(", ")}`, x: 160, y: 170, w: 80, h: 40 }];
+    if (P.marble !== "tray") return [{ id: "tray", label: "An empty marble tray", x: 160, y: 165, w: 80, h: 75 }];
     return [{
       id: "tray", label: "Marble tray. Left and right arrows lean it", x: 160, y: 165, w: 80, h: 75,
       lean: (dx) => Z.leanTray(dx / 14),
