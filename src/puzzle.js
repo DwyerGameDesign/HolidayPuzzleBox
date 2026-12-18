@@ -222,6 +222,7 @@ function jam(kind) {
 function setView(v) {
   if (v === P.view) return;
   letGo();
+  Maze.turnBack();   // stepping away from the drawer puts the box back the right way up
   P.view = v;
   if (v === "room") {
     Sfx.click();
@@ -533,9 +534,23 @@ function updateBauble(dt) {
   }
 }
 
-/** Lean the marble tray, -1 (left) to 1 (right). */
+/** Turn the box over (or back), from the drawer front. Only in the drawer close-up, and not while the phone's own
+ * tilt says which way up it is. */
+export function turnTray() {
+  if (locked() || P.view !== "drawer" || Maze.state !== "rolling" || Maze.tilted) return;
+  Maze.turnOver();
+  shake("drawerShake", 0.6, 0.15);
+}
+
+/** Lean the marble tray, -1 (left) to 1 (right), as seen on screen: it turns that much further that way. */
 export function leanTray(k) {
   Maze.want = locked() || P.view !== "drawer" ? 0 : clamp(k, -1, 1);
+}
+
+/** The phone's gravity in screen coordinates (y down), while the tray is live. */
+export function tiltTray(sx, sy) {
+  if (locked() || P.view !== "drawer" || Maze.state !== "rolling") return;
+  Maze.feel(sx, sy);
 }
 
 /** The marble drops into the works and pushes up a slip with the combination for the dial. */
@@ -599,9 +614,15 @@ function pullMarble() {
   hitFx(0.04, 1, 0.12);
 }
 
-/** Tilt the wall run, -1 (left) .. 1 (right). Held only while the player tilts it. */
+/** Lean the wall run, -1 (left) .. 1 (right). Held only while the player leans it. */
 export function tiltRun(k) {
+  WallRun.grav = null;
   WallRun.want = locked() || P.marble !== "run" ? 0 : clamp(k, -1, 1);
+}
+
+/** The phone's gravity in screen coordinates (y down), while the marble's on the wall run; null lets go. */
+export function gravityRun(g) {
+  WallRun.grav = !g || locked() || P.marble !== "run" ? null : g;
 }
 
 /** The marble has knocked the window's hook off from underneath. */
@@ -609,6 +630,7 @@ function latchFree() {
   P.marble = "sill";
   P.windowLatched = false;
   WallRun.want = 0;
+  WallRun.grav = null;
   Sfx.clunk();
   Sfx.release();
   hitFx(0.06, 2, 0.2);
@@ -1231,6 +1253,15 @@ function updateParticles(dt) {
 // ---------------------------------------------------------------- hints
 
 // the marble from the side window, on its way up the wall to the window's hook
+// The maze: the way out is up, and nothing takes the marble there until the box is turned over.
+// The hints get plainer the longer it's been rolling without a flip.
+function mazeHint() {
+  if (Maze.flips > 0) return "Over, and back again. Down is your call.";
+  if (Maze.time < 25) return "The way out is up. The marble only knows down.";
+  if (Maze.time < 50) return "Down is whatever you make it.";
+  return Maze.tilted ? "Turn your phone right over." : "Turn the whole thing over. Click the drawer front, or press F.";
+}
+
 function marbleHint() {
   if (P.marble === "side") return "A marble behind the little round window by the key. Touch the glass to catch it.";
   if (P.marble === "hooked") return "Caught. Now pull it out.";
@@ -1259,7 +1290,7 @@ export function hintText() {
     if (P.candleH < BURN_H) return "Nothing to roll. Something shiny hangs by the candle. Raise the candle all the way.";
     return "Swing the bauble's thread into the flame: tilt, drag the bauble sideways, or hold the right arrow on it.";
   }
-  if (!P.mazeDone) return "Each wall button slides some gates. Watch which, and plan before you drop.";
+  if (!P.mazeDone) return mazeHint();
   if (P.marble === "run") return marbleHint();
   if (P.birdState === "inside")
     return v === "door" ? "Turn the dial, and pause on each number." : "Three numbers, and a door with a dial. One is at the top.";

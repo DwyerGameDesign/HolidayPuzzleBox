@@ -1,129 +1,120 @@
-// Marble maze in the drawer tray, seen side-on: gravity pulls the marble down, leaning the tray rolls it along
-// the ledges. Coordinates are local to the tray (80 x 40, 4 px tiles).
+// Marble maze in the drawer tray, seen side-on. Coordinates are local to the tray (80 x 40, 4 px tiles).
 //
-// It's a switches-and-gates puzzle. Three buttons sit in the end walls (a, b, c); rolling the marble hard into one
-// presses it, and that slides some of the gates (1, 2, 3) in the floors open or shut:
-//   a: gates 1 and 3     b: gates 1 and 2     c: gate 2
-// Gate 1 lets you down from the top ledge, gate 2 from the middle one, and gate 3 is the bridge over a pit on the
-// bottom ledge, between you and the hole. There's no climbing back up, so the gates below have to be set right
-// before you drop. Fall in the pit and the marble rattles back round to the start, gates as you left them.
+// Gravity is real: the marble falls whichever way down is in the tray's own frame, at any angle. On a phone that's
+// the phone itself: tilt it a little and the marble rolls along a ledge; turn it right over and it falls to what was
+// the ceiling. The maze never turns on screen; the screen turns with the phone. Without tilt, the drawer front turns
+// the whole box over (the page turns the picture round with it, and the marble feels every angle on the way), and
+// leaning the tray turns it a little either way.
+// Corridors are 3-4 tiles tall, so the one-tile stub hanging from the ceiling (col 14) only stops the marble while
+// it rides the ceiling; the gap in the shelf (cols 7-8) lets it through whichever way is down.
+// The marble comes in at the bottom left; the hole is at the top right, against the ceiling, so it can only be
+// reached turned over. Over: it rides the shelf's underside to the gap and falls up through it onto the ceiling,
+// where the stub stops it. Back up: it drops onto the shelf and rolls right under the stub. Over again: it falls up
+// into the hole. Rolling back into the gap the right way up just drops it to the bottom.
 
 import * as Anim from "./anim.js";
 import { Sfx } from "./sfx.js";
 
 const TILE = 4;
 const MAP = [
-  "#^##################",
-  "a..................b",
-  "a..................b",
-  "#########11#########",
-  "#..................c",
-  "#..................c",
-  "#22#################",
+  "####################",
+  "#.............#....#",
   "#..................#",
   "#..................#",
-  "#########33#########",
+  "#..................#",
+  "#######..###########",
+  "#..................#",
+  "#..................#",
+  "<..................#",
+  "####################",
 ];
-const LINKS = { a: [1, 3], b: [1, 2], c: [2] };
-const GATES_START = [false, false, true];   // open? the pit starts open
-const FLOOR_ROWS = new Set([3, 6, 9]);
 const R = 2.9;          // marble collision half-size
-const GRAVITY = 420;    // px/s^2 per unit of tilt
-const FALL = 300;       // constant downward pull
-const MAXV = 110;
+const GRAVITY = 380;    // px/s^2 per g
+const MAXV = 120;
 const FRICTION = 0.985; // per 1/30 s
-const LEAN = 0.55;      // tilt of a fully leaned tray
-const PRESS_V = 20;     // how hard the marble must hit a wall button to press it
-const PRESS_COOL = 0.3;
-const PIT_Y = 36.5;     // below the bottom ledge's floor: it went down the pit
+const LEAN = 0.5;       // radians a fully leaned tray turns
+const TURN_SPEED = 7;   // radians a second the drawer front turns the box at
+const OVER = 0.35;      // the pull's share pointing up the tray before it counts as turned over (for the hints)
 
 const tile = (x, y) => MAP[Math.floor(y / TILE)]?.[Math.floor(x / TILE)] ?? "#";
-const gateOf = (ch) => (ch >= "1" && ch <= "9" ? +ch : 0);
-function solidChar(ch) {
-  if (ch === ".") return false;
-  const g = gateOf(ch);
-  return g ? !Maze.gates[g] : true;
-}
-// The first solid tile the marble's box overlaps, or null. Every tile it covers, not just the corners.
+const solidAt = (px, py) => tile(px, py) !== ".";
+// Whether the marble's box overlaps anything solid. Every tile it covers, not just the corners.
 function hitTile(cx, cy) {
   const c0 = Math.floor((cx - R) / TILE), c1 = Math.floor((cx + R) / TILE);
   const r0 = Math.floor((cy - R) / TILE), r1 = Math.floor((cy + R) / TILE);
   for (let r = r0; r <= r1; r++)
-    for (let c = c0; c <= c1; c++) {
-      const ch = tile(c * TILE + 1, r * TILE + 1);
-      if (solidChar(ch)) return ch;
-    }
-  return null;
-}
-// Sitting on a floor right over an open gate: the x to drop at (the gap's middle). It can't skip over the gap.
-function openGateBelow(x, y) {
-  const by = y + R + 1;
-  if (!FLOOR_ROWS.has(Math.floor(by / TILE))) return null;
-  const g = gateOf(tile(x, by));
-  if (!g || !Maze.gates[g]) return null;
-  const c = Math.floor(x / TILE);
-  return gateOf(tile((c - 1) * TILE + 1, by)) === g ? c * TILE : (c + 1) * TILE;
+    for (let c = c0; c <= c1; c++) if (solidAt(c * TILE + 1, r * TILE + 1)) return true;
+  return false;
 }
 
 export const Maze = {
-  TILE, MAP, LINKS, GATES_START, W: 80, H: 40,
-  START: { x: 8, y: 8 },
-  GOAL: { x: 72, y: 32 },
+  TILE, MAP, W: 80, H: 40,
+  START: { x: 8, y: 33 },
+  GOAL: { x: 72, y: 7 },
   tile,
+  blocked: hitTile,
   lean: 0,       // how far the tray is leaning now, -1..1
   want: 0,       // how far the player is asking it to lean
 
   reset() {
     Object.assign(Maze, {
       x: Maze.START.x, y: Maze.START.y, vx: 0, vy: 0, state: "idle", size: 1, onGoal: null, lean: 0, want: 0, spin: 0,
-      gates: [null, ...GATES_START], gateAnim: [0, ...GATES_START.map((o) => (o ? 1 : 0))],
-      pressed: {}, cool: 0, last: null, losses: 0,
+      gx: 0, gy: 1,          // which way down is, in g, in the tray's frame (x right, y down)
+      tilted: false,         // the phone's own tilt is in charge
+      turn: 0, turnTo: 0,    // without it: how far the drawer front has turned the box, clockwise, and where to
+      over: false, flips: 0, time: 0,
     });
   },
   start() {
     if (Maze.state === "idle") Maze.state = "rolling";
   },
-  /** A wall button pressed: its gates slide over. */
-  press(button) {
-    if (!LINKS[button]) return;
-    Maze.pressed[button] = 1;
-    Anim.tween(Maze.pressed, button, 0, 0.35, null, "out");
+  get byHand() { return Maze.turnTo !== 0; },
+  /** Turn the box over, or back, from the drawer front. */
+  turnOver() {
+    Maze.turnTo = Maze.turnTo ? 0 : Math.PI;
     Sfx.click();
-    for (const g of LINKS[button]) {
-      Maze.gates[g] = !Maze.gates[g];
-      Anim.tween(Maze.gateAnim, g, Maze.gates[g] ? 1 : 0, 0.25, null, "out");
-    }
-    Anim.after(0.08, () => Sfx.unlock());
   },
-  /** Move the marble with an explicit tilt. */
-  step(dt, gx) {
+  /** Back the right way up at once (stepping away from the drawer). */
+  turnBack() {
+    Maze.turn = Maze.turnTo = 0;
+  },
+  /** Which way down is: gx, gy in g, in the tray's frame. Only the part in the tray's plane pulls the marble.
+   * Counting the turns over is just for the hints, with some give so one turn doesn't count twice. */
+  setGravity(gx, gy) {
+    Maze.gx = gx;
+    Maze.gy = gy;
+    const m = Math.hypot(gx, gy);
+    if (m < 0.15) return;
+    if (!Maze.over && gy / m < -OVER) {
+      Maze.over = true;
+      if (Maze.state === "rolling") Maze.flips++;
+    } else if (Maze.over && gy / m > OVER) Maze.over = false;
+  },
+  /** The phone's gravity in screen coordinates (y down). */
+  feel(sx, sy) {
+    Maze.tilted = true;
+    Maze.turnBack();
+    Maze.setGravity(sx, sy);
+  },
+  /** Move the marble, with gravity as setGravity left it. */
+  step(dt) {
     if (Maze.state !== "rolling") return;
-    Maze.cool -= dt;
-    Maze.vx = (Maze.vx + gx * GRAVITY * dt) * FRICTION ** (dt * 30);
-    Maze.vy += FALL * dt;
+    Maze.time += dt;
+    const f = FRICTION ** (dt * 30);
+    Maze.vx = (Maze.vx + Maze.gx * GRAVITY * dt) * f;
+    Maze.vy = (Maze.vy + Maze.gy * GRAVITY * dt) * f;
     Maze.vx = Math.max(-MAXV, Math.min(MAXV, Maze.vx));
     Maze.vy = Math.max(-MAXV, Math.min(MAXV, Maze.vy));
     const steps = 4;
     for (let i = 0; i < steps; i++) {
-      const nx = Maze.x + (Maze.vx * dt) / steps, hit = hitTile(nx, Maze.y);
-      if (hit) {
-        if (LINKS[hit] && Math.abs(Maze.vx) > PRESS_V && Maze.cool <= 0 && Maze.last !== hit) {
-          Maze.cool = PRESS_COOL;
-          Maze.last = hit;
-          Maze.press(hit);
-          Maze.vx *= -0.45;
-        } else {
-          if (Math.abs(Maze.vx) > 25) Sfx.bump();
-          Maze.vx *= -0.25;
-        }
+      const nx = Maze.x + (Maze.vx * dt) / steps;
+      if (hitTile(nx, Maze.y)) {
+        const hard = Math.abs(Maze.vx) > 25;
+        if (hard) Sfx.bump();
+        Maze.vx = hard ? -Maze.vx * 0.25 : 0;
       } else {
         Maze.spin += (nx - Maze.x) / R;
         Maze.x = nx;
-      }
-      const gx0 = openGateBelow(Maze.x, Maze.y);
-      if (gx0 !== null) {
-        Maze.x = gx0;
-        Maze.vx = 0;
       }
       const ny = Maze.y + (Maze.vy * dt) / steps;
       if (hitTile(Maze.x, ny)) {
@@ -132,29 +123,20 @@ export const Maze = {
         Maze.vy = hard ? -Maze.vy * 0.25 : 0;
       } else Maze.y = ny;
     }
-    // a button re-arms once the marble has rolled well clear of its wall
-    if (Maze.x > 16 && Maze.x < 64) Maze.last = null;
-    if (Maze.y > PIT_Y) return void Maze.lose();
     if ((Maze.x - Maze.GOAL.x) ** 2 + (Maze.y - Maze.GOAL.y) ** 2 < 2.6 ** 2) Maze.fallIntoGoal();
-  },
-  /** Down the pit: it rattles back round through the works and drops in at the top again. */
-  lose() {
-    Maze.state = "lost";
-    Maze.losses++;
-    Maze.vx = Maze.vy = 0;
-    Sfx.rattle();
-    for (let i = 1; i <= 4; i++) Anim.after(0.5 + i * 0.12, () => Sfx.roll());
-    Anim.after(1.2, () => {
-      if (Maze.state !== "lost") return;
-      Object.assign(Maze, { x: Maze.START.x, y: Maze.START.y, vx: 0, vy: 0, state: "rolling" });
-      Sfx.plink();
-    });
   },
   /** live: the player is looking at the tray. The marble only rolls then. */
   update(dt, live) {
     const want = live && Maze.state === "rolling" ? Maze.want : 0;
     Maze.lean += (want - Maze.lean) * Math.min(1, dt * 12);
-    if (live) Maze.step(dt, Maze.lean * LEAN);
+    if (!Maze.tilted) {
+      // the drawer front turns the box at a steady pace; the lean turns the tray a little more either way
+      const d = Maze.turnTo - Maze.turn;
+      Maze.turn += Math.sign(d) * Math.min(Math.abs(d), TURN_SPEED * dt);
+      const a = Maze.turn + Maze.lean * LEAN;
+      Maze.setGravity(Math.sin(a), Math.cos(a));
+    }
+    if (live) Maze.step(dt);
   },
   fallIntoGoal() {
     if (Maze.state !== "rolling") return;

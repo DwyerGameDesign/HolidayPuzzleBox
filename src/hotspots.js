@@ -100,10 +100,15 @@ const VIEWS = {
     }];
     if (P.mazeDone) return [{ id: "slip", label: `A slip of paper with three numbers: ${P.combo.join(", ")}`, x: 160, y: 170, w: 80, h: 40 }];
     if (P.marble !== "tray") return [{ id: "tray", label: "An empty marble tray", x: 160, y: 165, w: 80, h: 75 }];
+    // without the phone's own tilt, the drawer front turns the whole box over
     return [{
-      id: "tray", label: "Marble tray. Left and right arrows lean it", x: 160, y: 165, w: 80, h: 75,
+      id: "tray", label: "Marble tray. Left and right arrows lean it; F turns the box over",
+      x: 160, y: 165, w: 80, h: 75,
       lean: (dx) => Z.leanTray(dx / 14),
       keys: { left: () => Z.leanTray(-0.8), right: () => Z.leanTray(0.8) },
+    }, !Maze.tilted && {
+      id: "turn", label: Maze.byHand ? "Drawer front. Turn the box back the right way up" : "Drawer front. Turn the box over",
+      x: DRAWER.x, y: drawerTop(P), w: DRAWER.w, h: DRAWER.h, tap: () => Z.turnTray(),
     }];
   },
 

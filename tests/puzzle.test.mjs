@@ -83,8 +83,7 @@ test("the whole box, start to finish", () => {
   openDrawer();
   assert.ok(P.drawerOpen);
   assert.equal(Maze.state, "rolling");
-  // left button, drop, right button, drop, over the bridge
-  tray(1, -1); tray(2.5, 1); tray(3, -1); tray(3, 1); run(2);
+  climbMaze(); run(1);
   assert.ok(P.mazeDone, "marble home by leaning the tray");
   go("room");
   assert.equal(P.marble, "side", "the marble turns up behind the side window");
@@ -482,81 +481,110 @@ test("lid: tied down until the bow goes, then heavy enough to sink back", () => 
   assert.ok(!P.solved);
 });
 
-// the gate maze as an abstract puzzle: ledge, which side of gate 1 on the top ledge, and the three gates
-function mazeMoves(st) {
-  const press = (b) => {
-    const g = [...st.g];
-    for (const n of Maze.LINKS[b]) g[n] = !g[n];
-    return { ...st, g };
-  };
-  const at = (lane, side, g = st.g) => ({ lane, side, g });
-  if (st.lane === 1) return [press(st.side === "L" ? "a" : "b"), st.g[1] ? at(2, "M") : at(1, st.side === "L" ? "R" : "L")];
-  if (st.lane === 2) return [press("c"), ...(st.g[2] ? [at(3, "L")] : [])];
-  return [st.g[3] ? at(1, "L") : "goal"];
+// the maze: in at the bottom left, out at the top right, by turning the box over. Gravity is real.
+const BOTTOM = 33, UNDER = 27, SHELF = 17, CEILING = 7;   // the marble's height resting on each surface
+const on = (h) => Math.abs(Maze.y - h) < 0.5;
+// lean the tray toward the tray's own right (k > 0): turned over from the drawer front, the picture is turned
+// round, so that's the screen's left
+const roll = (seconds, k) => tray(seconds, Maze.byHand ? -k : k);
+function climbMaze() {
+  Z.turnTray(); run(1); roll(4, -1); roll(3, 1);   // over: left to the gap, up it, right to the stub
+  Z.turnTray(); run(1); roll(3, 1);                // back: onto the shelf, under the stub
+  Z.turnTray(); run(1);                            // over again: into the hole
 }
-const key = (st) => [st.lane, st.side, ...st.g.slice(1).map(Number)].join();
-function reach(from) {
-  const seen = new Map([[key(from), from]]), q = [from];
-  let win = false;
-  while (q.length) for (const m of mazeMoves(q.shift())) {
-    if (m === "goal") win = true;
-    else if (!seen.has(key(m))) { seen.set(key(m), m); q.push(m); }
-  }
-  return { win, states: [...seen.values()] };
-}
+// gravity with the phone turned this many degrees clockwise (0 = upright, 180 = upside down)
+const turned = (deg) => [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)];
 
-test("gate maze: solvable from every state you can get into", () => {
-  const start = { lane: 1, side: "L", g: [null, ...Maze.GATES_START] }, all = reach(start);
-  assert.ok(all.win);
-  for (const st of all.states) assert.ok(reach(st).win, "no dead ends: " + key(st));
-});
-
-test("gate maze: left button, drop, right button, drop, over the bridge", () => {
+test("maze: over, through the gap onto the ceiling; back, under the stub; over again, into the hole", () => {
   go("drawer");
   Maze.start();
-  tray(1, -1);
-  assert.ok(Maze.gates[1] && !Maze.gates[3], "left button: gate 1 opens, the bridge shuts");
-  tray(1, -1);
-  assert.ok(Maze.gates[1], "held against it, it presses only once");
-  tray(2.5, 1);
-  assert.ok(Maze.y > 16 && Maze.gates[2], "down through gate 1, and the right button opens gate 2");
+  assert.ok(on(BOTTOM) && Maze.x < 10, "comes in at the bottom left");
+  tray(3, 1);
+  assert.ok(on(BOTTOM) && Maze.x > 70, "leaned right it rolls the whole bottom, but nothing takes it up");
+  Z.turnTray(); run(0.2);
+  assert.ok(Maze.turn > 0.3 && Maze.turn < 3, "the drawer front turns the box round steadily, not all at once");
+  run(1);
+  assert.ok(Maze.turn === Math.PI && Maze.byHand && on(UNDER), "turned over: up against the shelf's underside");
+  tray(4, 1);
+  assert.ok(on(CEILING) && Maze.x < 53.2, "leaning screen-right (the tray's left, the picture's turned round): up the gap");
   tray(3, -1);
-  assert.ok(Maze.y > 28, "down through gate 2");
-  tray(3, 1); run(1);
-  assert.ok(P.mazeDone);
+  assert.ok(on(CEILING) && Maze.x > 40 && Maze.x < 53.2, "leaning screen-left (the tray's right): the stub stops it");
+  Z.turnTray(); run(1);
+  assert.ok(Maze.turn === 0 && !Maze.byHand && on(SHELF), "back the right way up: onto the shelf");
+  tray(3, 1);
+  assert.ok(on(SHELF) && Maze.x > 70 && Maze.state === "rolling", "under the stub to the wall, short of the hole");
+  Z.turnTray(); run(1);
+  assert.ok(P.mazeDone, "over again: up into the hole");
 });
 
-test("gate maze: the obvious way falls in the pit, and the marble comes back, gates kept", () => {
+test("maze: mistakes just drop it back", () => {
   go("drawer");
   Maze.start();
-  tray(2.5, 1);
-  assert.ok(Maze.gates[1] && Maze.gates[2] && Maze.gates[3]);
-  tray(3, -1);
-  for (let i = 0; i < 120 && !Maze.losses; i++) { Z.leanTray(1); run(DT); }
-  Z.letGo();
-  assert.equal(Maze.losses, 1, "into the pit");
-  run(1.5);
-  assert.ok(Maze.state === "rolling" && Maze.y < 12 && Maze.gates[1] && Maze.gates[3], "back at the top, gates as they were");
-  assert.ok(!P.jam);
+  [Maze.x, Maze.y] = [60, SHELF];
+  tray(4, -1);
+  assert.ok(on(BOTTOM), "rolling left on the shelf upright, back through the gap to the bottom");
+  assert.ok(!P.jam && Maze.state === "rolling");
+  [Maze.x, Maze.y] = [70, BOTTOM];
+  Z.turnTray(); run(1);
+  roll(4, -1);
+  roll(4, 1);
+  assert.ok(on(CEILING) && Maze.x < 53.2 && Maze.state === "rolling", "upside down, the stub won't let it past");
 });
 
-test("gate maze: a hard lean never wedges the marble in a ledge or gate", () => {
-  const inWall = (x, y) => [[x - 2.9, y], [x + 2.9, y], [x, y - 2.9], [x, y + 2.9], [x, y]].some(([px, py]) => {
-    const ch = Maze.tile(px, py);
-    return !(ch === "." || (ch >= "1" && ch <= "9" && Maze.gates[+ch]));
-  });
-  for (const gates of [[true, true, false], [false, false, true]])
-    for (const spot of [[40, 9], [8, 21], [60, 21], [40, 33]])
-      for (const gx of [-2, 2])
-        for (let delay = 0; delay <= 12; delay++) {
-          Maze.reset(); Maze.start();
-          gates.forEach((o, i) => { Maze.gates[i + 1] = o; });
-          [Maze.x, Maze.y] = spot;
-          for (let f = 1; f <= 60; f++) {
-            Maze.step(DT, f > delay ? gx : 0);
-            assert.ok(Maze.state !== "rolling" || !inWall(Maze.x, Maze.y));
-          }
+test("maze: the drawer front only turns the box in the drawer, and stepping away puts it back", () => {
+  go("drawer");
+  Maze.start();
+  Z.turnTray();
+  assert.ok(Maze.byHand);
+  go("room");
+  assert.ok(Maze.turn === 0 && !Maze.byHand, "leaving the drawer turns it back the right way up");
+  Z.turnTray();
+  assert.ok(!Maze.byHand, "out in the room it does nothing");
+});
+
+test("maze: on a phone, down is just down, at any angle", () => {
+  go("drawer");
+  Maze.start();
+  const hold = (seconds, deg) => run(seconds, () => Z.tiltTray(...turned(deg)));
+  hold(3, 15);
+  assert.ok(on(BOTTOM) && Maze.x > 70, "leaned right: along the bottom");
+  hold(2, 90);
+  assert.ok(Maze.x > 72 && Maze.y > 28, "on its side: against the right wall");
+  hold(3, -15);
+  hold(1, 180);
+  assert.ok(on(UNDER) && Maze.flips === 1, "turned over: the shelf's underside");
+  hold(4, 165);
+  assert.ok(on(CEILING) && Maze.x < 53.2, "leaning its way: up the gap, stopped by the stub");
+  hold(1, 0); hold(3, 15);
+  assert.ok(on(SHELF) && Maze.x > 70, "back up: onto the shelf and under the stub");
+  Z.turnTray();
+  assert.ok(!Maze.byHand && Maze.turn === 0, "while the phone's tilt is in charge, the drawer front doesn't turn it");
+  hold(1.5, 165); run(0.5);
+  assert.ok(P.mazeDone, "over again: into the hole");
+});
+
+test("maze: spinning it round at any speed never wedges the marble in a wall", () => {
+  const spots = [[8, BOTTOM], [72, BOTTOM], [32, UNDER], [32, SHELF], [52, CEILING], [72, SHELF], [8, CEILING]];
+  for (const spot of spots)
+    for (const speed of [-400, -170, 170, 400])
+      for (let delay = 0; delay <= 12; delay += 3) {
+        Maze.reset(); Maze.start();
+        [Maze.x, Maze.y] = spot;
+        for (let f = 1; f <= 120; f++) {
+          Maze.setGravity(...turned(f > delay ? ((f - delay) * speed) / 30 : 0));
+          Maze.step(DT);
+          assert.ok(Maze.state !== "rolling" || !Maze.blocked(Maze.x, Maze.y), `${spot} ${speed} ${delay}`);
         }
+      }
+});
+
+test("wall run on a phone: a rail only climbs once it's leaned past the rail's own slope", () => {
+  WallRun.start();
+  for (let i = 0; i < 150; i++) WallRun.step(DT, ...turned(10));
+  assert.ok(WallRun.rail === 0 && WallRun.s < 1, "10 degrees: not enough for the first rail");
+  for (let i = 0; i < 150; i++) WallRun.step(DT, ...turned(25));
+  assert.equal(WallRun.rail, 1, "25 degrees: up it goes");
+  WallRun.reset();
 });
 
 test("there is always a hint", () => {

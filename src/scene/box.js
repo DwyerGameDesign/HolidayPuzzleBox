@@ -332,7 +332,7 @@ function drawTray(g, P, ox, oy) {
   g.disk(ox + hole.x, oy + hole.y, 3.9, BRASS[3]);
   g.disk(ox + hole.x, oy + hole.y, 3.1, INK);
   drawSymbol(g, "star", ox + hole.x - 8, oy + hole.y, 2, { flat: GOLD[4] });
-  const isWall = (ch) => ch === "#" || ch === "^" || (ch >= "a" && ch <= "z");
+  const isWall = (ch) => ch === "#" || ch === "<";
   Maze.MAP.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
       if (!isWall(row[c])) continue;
@@ -346,27 +346,8 @@ function drawTray(g, P, ox, oy) {
       c = e;
     }
     for (let c = 0; c < row.length; c++) {
-      const ch = row[c], x = ox + c * T, y = oy + r * T;
-      if (ch === "^") {
-        // where the marble drops in from the works: a dark chute in the ceiling
-        g.box(x + 1, y, 2, 3.2, INK);
-      } else if (Maze.LINKS[ch]) {
-        // a wall button: brass, pushed into the wall while it's pressed
-        const dir = c === 0 ? -1 : 1, push = (Maze.pressed[ch] || 0) * 1.6 * dir;
-        const bx = dir < 0 ? x + 1.2 + push : x + push;
-        g.box(bx, y + 0.5, 2.8, T - 1, INK);
-        g.box(bx + 0.4, y + 0.9, 2, T - 1.8, BRASS[r % 3 === 1 ? 4 : 3]);
-      } else if (ch >= "1" && ch <= "9" && row[c - 1] !== ch) {
-        // a gate: a brass bar across the gap that slides away into the floor on its right
-        const gate = +ch, w = 2 * T, bw = w * (1 - Maze.gateAnim[gate]);
-        g.box(x, y, w, T, INK);
-        if (bw > 0.3) {
-          g.box(x + w - bw, y, bw, T, BRASS[2]);
-          g.box(x + w - bw, y, bw, 1, BRASS[4]);
-        }
-        // little rivets beside it, one per gate number, so the gates can be told apart
-        for (let i = 1; i <= gate; i++) g.disk(x + w + 1.2 * i, y - 0.9, 0.45, GOLD[4]);
-      }
+      // where the marble rolls in from the works: a dark chute in the wall
+      if (row[c] === "<") g.box(ox + c * T + 1, oy + r * T + 0.8, 3, 2.4, INK);
     }
   });
   if (Maze.state === "rolling" || Maze.state === "falling") {

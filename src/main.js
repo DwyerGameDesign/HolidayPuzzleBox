@@ -73,6 +73,9 @@ tilt.onclick = async () => {
 // a button that isn't needed is gone for the keyboard too
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 function page(P, dt) {
+  // turned from the drawer front: the whole picture turns round with the box, as the Playdate would in your hands
+  const turn = Maze.turn ? `rotate(${Maze.turn.toFixed(3)}rad)` : "";
+  if (box.style.transform !== turn) box.style.transform = turn;
   show(back, P.view !== "room" && !P.cine);
   show(again, (P.jam && P.jamT > 1) || P.showCard);
   show(restart, !P.solved && !P.jam && P.started !== null);

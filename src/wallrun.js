@@ -3,9 +3,11 @@
 // the opposite way to the one below, joined by a cup at the top end, so the tilt has to be flipped at each turn:
 // right, left, right. A cup catches the marble and holds it, so reaching a turn is never undone: it only rolls back
 // as far as the cup it last left. The top of the last rail is under the window sill, where the marble knocks the
-// window's latch off. No drawing here, so the tests can drive it.
+// window's latch off. Gravity is real: the marble feels the part of it along its rail, so a rail only climbs once
+// it's leaned past that rail's own slope. No drawing here, so the tests can drive it.
 
-const G = 300;            // px/s^2 at full tilt
+const G = 420;            // px/s^2 per g
+const LEAN = (35 * Math.PI) / 180;   // how far a full lean from the keys or a drag turns it
 const FRICTION = 0.8;
 const MAXV = 220;
 
@@ -16,7 +18,7 @@ const RAILS = [
   { x1: 314, y1: 114, x2: 352, y2: 100 },
 ].map((r) => {
   const dx = r.x2 - r.x1, dy = r.y2 - r.y1, len = Math.hypot(dx, dy);
-  return { ...r, len, ux: dx / len, uy: dy / len, dir: dx > 0 ? 1 : -1, cos: Math.abs(dx) / len, sin: -dy / len };
+  return { ...r, len, ux: dx / len, uy: dy / len, dir: dx > 0 ? 1 : -1 };
 });
 
 export const WallRun = {
@@ -24,12 +26,13 @@ export const WallRun = {
   R: 4,                    // the marble's radius on the wall
   rail: 0, s: 0, v: 0,
   state: "idle",           // idle | rolling | top
-  want: 0,                 // the tilt, -1 (left) .. 1 (right)
+  want: 0,                 // the lean from the keys or a drag, -1 (left) .. 1 (right)
+  grav: null,              // or the phone's own gravity, [gx, gy] in g in the screen's frame (y down)
   bump: 0,                 // speed of a knock against the foot cup, for a sound
   onTop: null,
 
   reset() {
-    Object.assign(this, { rail: 0, s: 0, v: 0, state: "idle", want: 0, bump: 0, onTop: null });
+    Object.assign(this, { rail: 0, s: 0, v: 0, state: "idle", want: 0, grav: null, bump: 0, onTop: null });
   },
 
   start() {
@@ -48,11 +51,18 @@ export const WallRun = {
     this.onTop?.();
   },
 
-  step(dt, tilt = this.want) {
+  /** Which way down is, in g in the screen's frame: the phone's own, or else from the lean. */
+  gravity() {
+    if (this.grav) return this.grav;
+    const a = Math.max(-1, Math.min(1, this.want)) * LEAN;
+    return [Math.sin(a), Math.cos(a)];
+  },
+
+  step(dt, gx, gy) {
     if (this.state !== "rolling") return;
-    tilt = Math.max(-1, Math.min(1, tilt));
+    if (gx === undefined) [gx, gy] = this.gravity();
     const r = RAILS[this.rail];
-    const a = G * (tilt * r.dir * r.cos - r.sin) - FRICTION * this.v;
+    const a = G * (gx * r.ux + gy * r.uy) - FRICTION * this.v;
     this.v = Math.max(-MAXV, Math.min(MAXV, this.v + a * dt));
     this.s += this.v * dt;
     if (this.s >= r.len) {
