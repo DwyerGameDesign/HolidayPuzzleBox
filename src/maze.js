@@ -1,16 +1,8 @@
 // Marble maze in the drawer tray, seen side-on. Coordinates are local to the tray (80 x 40, 4 px tiles).
 //
-// Gravity is real: the marble falls whichever way down is in the tray's own frame, at any angle. On a phone that's
-// the phone itself: tilt it a little and the marble rolls along a ledge; turn it right over and it falls to what was
-// the ceiling. The maze never turns on screen; the screen turns with the phone. Without tilt, the drawer front turns
-// the whole box over (the page turns the picture round with it, and the marble feels every angle on the way), and
-// leaning the tray turns it a little either way.
-// Corridors are 3-4 tiles tall, so the one-tile stub hanging from the ceiling (col 14) only stops the marble while
-// it rides the ceiling; the gap in the shelf (cols 7-8) lets it through whichever way is down.
-// The marble comes in at the bottom left; the hole is at the top right, against the ceiling, so it can only be
-// reached turned over. Over: it rides the shelf's underside to the gap and falls up through it onto the ceiling,
-// where the stub stops it. Back up: it drops onto the shelf and rolls right under the stub. Over again: it falls up
-// into the hole. Rolling back into the gap the right way up just drops it to the bottom.
+// One zigzag path down: the marble comes in at the top left, and leaning the tray rolls it along each ledge to the
+// gap at its end, where it drops to the next. The hole is at the bottom right. Gravity is real: on a phone it's the
+// phone's own tilt, at any angle; without one, leaning the tray turns it a little either way.
 
 import * as Anim from "./anim.js";
 import { Sfx } from "./sfx.js";
@@ -18,14 +10,14 @@ import { Sfx } from "./sfx.js";
 const TILE = 4;
 const MAP = [
   "####################",
-  "#.............#....#",
-  "#..................#",
-  "#..................#",
-  "#..................#",
-  "#######..###########",
-  "#..................#",
-  "#..................#",
   "<..................#",
+  "#..................#",
+  "##############..####",
+  "#..................#",
+  "#..................#",
+  "#..#################",
+  "#..................#",
+  "#..................#",
   "####################",
 ];
 const R = 2.9;          // marble collision half-size
@@ -33,8 +25,6 @@ const GRAVITY = 380;    // px/s^2 per g
 const MAXV = 120;
 const FRICTION = 0.985; // per 1/30 s
 const LEAN = 0.5;       // radians a fully leaned tray turns
-const TURN_SPEED = 7;   // radians a second the drawer front turns the box at
-const OVER = 0.35;      // the pull's share pointing up the tray before it counts as turned over (for the hints)
 
 const tile = (x, y) => MAP[Math.floor(y / TILE)]?.[Math.floor(x / TILE)] ?? "#";
 const solidAt = (px, py) => tile(px, py) !== ".";
@@ -49,8 +39,8 @@ function hitTile(cx, cy) {
 
 export const Maze = {
   TILE, MAP, W: 80, H: 40,
-  START: { x: 8, y: 33 },
-  GOAL: { x: 72, y: 7 },
+  START: { x: 8, y: 7 },
+  GOAL: { x: 72, y: 32 },
   tile,
   blocked: hitTile,
   lean: 0,       // how far the tray is leaning now, -1..1
@@ -61,39 +51,20 @@ export const Maze = {
       x: Maze.START.x, y: Maze.START.y, vx: 0, vy: 0, state: "idle", size: 1, onGoal: null, lean: 0, want: 0, spin: 0,
       gx: 0, gy: 1,          // which way down is, in g, in the tray's frame (x right, y down)
       tilted: false,         // the phone's own tilt is in charge
-      turn: 0, turnTo: 0,    // without it: how far the drawer front has turned the box, clockwise, and where to
-      over: false, flips: 0, time: 0,
+      time: 0,
     });
   },
   start() {
     if (Maze.state === "idle") Maze.state = "rolling";
   },
-  get byHand() { return Maze.turnTo !== 0; },
-  /** Turn the box over, or back, from the drawer front. */
-  turnOver() {
-    Maze.turnTo = Maze.turnTo ? 0 : Math.PI;
-    Sfx.click();
-  },
-  /** Back the right way up at once (stepping away from the drawer). */
-  turnBack() {
-    Maze.turn = Maze.turnTo = 0;
-  },
-  /** Which way down is: gx, gy in g, in the tray's frame. Only the part in the tray's plane pulls the marble.
-   * Counting the turns over is just for the hints, with some give so one turn doesn't count twice. */
+  /** Which way down is: gx, gy in g, in the tray's frame. Only the part in the tray's plane pulls the marble. */
   setGravity(gx, gy) {
     Maze.gx = gx;
     Maze.gy = gy;
-    const m = Math.hypot(gx, gy);
-    if (m < 0.15) return;
-    if (!Maze.over && gy / m < -OVER) {
-      Maze.over = true;
-      if (Maze.state === "rolling") Maze.flips++;
-    } else if (Maze.over && gy / m > OVER) Maze.over = false;
   },
   /** The phone's gravity in screen coordinates (y down). */
   feel(sx, sy) {
     Maze.tilted = true;
-    Maze.turnBack();
     Maze.setGravity(sx, sy);
   },
   /** Move the marble, with gravity as setGravity left it. */
@@ -129,13 +100,7 @@ export const Maze = {
   update(dt, live) {
     const want = live && Maze.state === "rolling" ? Maze.want : 0;
     Maze.lean += (want - Maze.lean) * Math.min(1, dt * 12);
-    if (!Maze.tilted) {
-      // the drawer front turns the box at a steady pace; the lean turns the tray a little more either way
-      const d = Maze.turnTo - Maze.turn;
-      Maze.turn += Math.sign(d) * Math.min(Math.abs(d), TURN_SPEED * dt);
-      const a = Maze.turn + Maze.lean * LEAN;
-      Maze.setGravity(Math.sin(a), Math.cos(a));
-    }
+    if (!Maze.tilted) Maze.setGravity(Math.sin(Maze.lean * LEAN), Math.cos(Maze.lean * LEAN));
     if (live) Maze.step(dt);
   },
   fallIntoGoal() {

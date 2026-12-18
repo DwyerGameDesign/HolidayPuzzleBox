@@ -222,7 +222,6 @@ function jam(kind) {
 function setView(v) {
   if (v === P.view) return;
   letGo();
-  Maze.turnBack();   // stepping away from the drawer puts the box back the right way up
   P.view = v;
   if (v === "room") {
     Sfx.click();
@@ -532,14 +531,6 @@ function updateBauble(dt) {
       Anim.after(0.8, marbleIn);
     }
   }
-}
-
-/** Turn the box over (or back), from the drawer front. Only in the drawer close-up, and not while the phone's own
- * tilt says which way up it is. */
-export function turnTray() {
-  if (locked() || P.view !== "drawer" || Maze.state !== "rolling" || Maze.tilted) return;
-  Maze.turnOver();
-  shake("drawerShake", 0.6, 0.15);
 }
 
 /** Lean the marble tray, -1 (left) to 1 (right), as seen on screen: it turns that much further that way. */
@@ -1253,13 +1244,10 @@ function updateParticles(dt) {
 // ---------------------------------------------------------------- hints
 
 // the marble from the side window, on its way up the wall to the window's hook
-// The maze: the way out is up, and nothing takes the marble there until the box is turned over.
-// The hints get plainer the longer it's been rolling without a flip.
+// The maze: plainer the longer it's been rolling.
 function mazeHint() {
-  if (Maze.flips > 0) return "Over, and back again. Down is your call.";
-  if (Maze.time < 25) return "The way out is up. The marble only knows down.";
-  if (Maze.time < 50) return "Down is whatever you make it.";
-  return Maze.tilted ? "Turn your phone right over." : "Turn the whole thing over. Click the drawer front, or press F.";
+  if (Maze.time < 30) return "Lean the tray left and right. Follow the path down.";
+  return Maze.tilted ? "Tip your phone the way the marble should roll." : "Hold the left or right arrow to lean the tray.";
 }
 
 function marbleHint() {

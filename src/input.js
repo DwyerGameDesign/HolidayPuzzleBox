@@ -4,7 +4,6 @@
 import * as Z from "./puzzle.js";
 import { unlock } from "./sfx.js";
 import { spots, trayLive } from "./hotspots.js";
-import { Maze } from "./maze.js";
 import { stage, camera } from "./scene/view.js";
 
 const MIN_TOUCH = 44;       // css pixels: nothing is harder to hit than this
@@ -19,12 +18,10 @@ const buttons = new Map();
 export const setScale = (s) => { scale = s; };
 
 // css pixels on the canvas -> room coordinates, with the camera where it is now
-// (with the box turned from the drawer front, the picture is turned round by Maze.turn: so are the touches)
 function toRoom(e) {
-  const r = canvas.getBoundingClientRect(), [k, cx, cy] = camera(), t = Maze.turn;
-  const c = Math.cos(t), s = Math.sin(t), ox = e.clientX - (r.left + r.right) / 2, oy = e.clientY - (r.top + r.bottom) / 2;
-  const px = ox * c + oy * s, py = -ox * s + oy * c;   // turned back round, from the picture's middle
-  return { x: (px / scale) / k + cx, y: (py / scale) / k + cy, per: scale * k, flip: Math.cos(t) < 0 ? -1 : 1 };
+  const r = canvas.getBoundingClientRect(), [k, cx, cy] = camera();
+  const px = e.clientX - (r.left + r.right) / 2, py = e.clientY - (r.top + r.bottom) / 2;
+  return { x: (px / scale) / k + cx, y: (py / scale) / k + cy, per: scale * k };
 }
 
 /** The spot under a point: the smallest one it's inside, or else the nearest within reach of a fingertip. */
@@ -75,7 +72,7 @@ function move(e) {
   g.vy += (dy / p.per / dt - g.vy) * ease;
   Object.assign(g, { x: e.clientX, y: e.clientY, t: e.timeStamp });
   if (Z.state().view !== g.view) return;
-  g.spot.drag?.((dx / p.per) * p.flip, (dy / p.per) * p.flip, p);
+  g.spot.drag?.(dx / p.per, dy / p.per, p);
   g.spot.lean?.((e.clientX - g.x0) / p.per);
 }
 function up(e) {
@@ -132,8 +129,6 @@ function keydown(e) {
     Z.go("room");
   } else if (e.key === "a" || e.key === "A" || e.key === "b" || e.key === "B") {
     if (!e.repeat) Z.ringBell(e.key.toUpperCase() === "A" ? "hi" : "lo");
-  } else if ((e.key === "f" || e.key === "F") && P.view === "drawer" && trayLive()) {
-    if (!e.repeat) Z.turnTray();
   }
   else if (e.key === " " || e.key === "Enter") {
     const s = focused();
@@ -194,7 +189,7 @@ export async function startTilt() {
       if (was === "bauble") Z.tiltBauble(0);
       if (was === "run") Z.gravityRun(null);
       if (what === "tray") {
-        // the maze needs the page to stay put when the phone's turned over: ask it to (some browsers allow it),
+        // the maze needs the page to stay put while the phone's tipped about: ask it to (some browsers allow it),
         // and work in the screen's frame as it was when the tray went live, in case it turns round anyway
         trayTurn = turn;
         screen.orientation?.lock?.(screen.orientation.type).catch(() => {});
