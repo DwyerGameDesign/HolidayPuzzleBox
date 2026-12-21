@@ -34,9 +34,9 @@ export const THREAD = { x: 60, top: 9, len: 95 };  // pivot on the wire, and thr
 export const BAUBLE_R = 5;
 export const MOUSEHOLE = { x: 133, y: TABLE_Y };   // the little arch in the box front, at table level
 export const SIDEPORT = { x: 266, y: 141, r: 5 };  // the little round window in the box's right side
-const BURN_H = 0.93;          // below this the flame can't reach above the bauble to the thread (for the hints)
 const BURN_TIME = 1.2;        // seconds of flame on the thread to burn it through
 const SWING_MAX = (15 * Math.PI) / 180;   // how far a full tilt swings the bauble
+export const BAUBLE_REACH = (THREAD.len + BAUBLE_R + 2) * Math.sin(SWING_MAX);   // and how far sideways that takes it
 const THREAD_HIT = 5;         // px either side of the flame that still catches the thread
 const WINDOW_CRACK = 0.2;     // how far the window gives while its hook still holds it
 
@@ -1241,54 +1241,9 @@ function updateParticles(dt) {
   P.particles = P.particles.filter((p) => p.t < p.life);
 }
 
-// ---------------------------------------------------------------- hints
+// ---------------------------------------------------------------- tags
 
-// the marble from the side window, on its way up the wall to the window's hook
-// The maze: plainer the longer it's been rolling.
-function mazeHint() {
-  if (Maze.time < 30) return "Lean the tray left and right. Follow the path down.";
-  return Maze.tilted ? "Tip your phone the way the marble should roll." : "Hold the left or right arrow to lean the tray.";
-}
-
-function marbleHint() {
-  if (P.marble === "side") return "A marble behind the little round window by the key. Touch the glass to catch it.";
-  if (P.marble === "hooked") return "Caught. Now pull it out.";
-  if (P.marble === "run") return "Tilt it up the wall, side to side, or use the arrow keys on it.";
-  return "Watch the wall.";
-}
-
-export function hintText() {
-  if (P.jam) return "She flew off empty-beaked. Call her back, and keep the window shut until she has hold of something.";
-  if (P.solved) return "Happy Holidays!";
-  const v = P.view;
-  if (v === "window" && P.windowLatched && P.window > 0 && !P.mazeDone) return "Something's hooked it shut.";
-  if (!P.drawerUnlocked) {
-    if (!P.candleLit) return "Too dark to read the wall. Press the brass button beside the candle.";
-    if (shadowFocus() < 1)
-      return P.candleH > CANDLE_OK[1] ? "Too tall now. Drag the candle down a little." : "Short candle, tall shadow. Drag it up.";
-    if (!P.shutterUp)
-      return v === "slot" ? "Push the shutter up, and don't let go early." : "Three shadows, and a little shutter on the box.";
-    if (v !== "slot") return "Read the shadows. Match the signs.";
-    return "Roll each wheel to match the shadows, then press the check.";
-  }
-  if (!P.drawerOpen) return "Something low gave way. Pull it.";
-  if (!P.mazeDone && P.marble !== "tray") {
-    if (P.marble !== "hanging") return "Listen. Something's rolling about inside.";
-    if (!P.candleLit) return "Nothing to roll. Something shiny hangs by the candle, and a thread wants a flame.";
-    if (P.candleH < BURN_H) return "Nothing to roll. Something shiny hangs by the candle. Raise the candle all the way.";
-    return "Swing the bauble's thread into the flame: tilt, drag the bauble sideways, or hold the right arrow on it.";
-  }
-  if (!P.mazeDone) return mazeHint();
-  if (P.marble === "run") return marbleHint();
-  if (P.birdState === "inside")
-    return v === "door" ? "Turn the dial, and pause on each number." : "Three numbers, and a door with a dial. One is at the top.";
-  if (P.birdState === "lid")
-    return P.sung ? "Watch the lights as she sings. Ring it back on the bells." : "There's a key on the side of the box. Hold it, then let go.";
-  if (P.birdState === "ready" && !P.windowOpen) {
-    if (P.windowLatched) return v === "window" ? "Something's hooked it shut, from below the sill." : marbleHint();
-    if (v !== "window") return "She's ready to go. Find her a way out.";
-    return P.latchOpen ? "Push the panes apart." : "Turn the catch first.";
-  }
-  if (!P.lidAjar) return "Watch the bow.";
-  return v === "lid" ? "It's heavy. Lift, and keep lifting." : "The top has come loose. Lift it, and keep lifting.";
+/** What the page says when she has flown off empty-beaked. */
+export function jamText() {
+  return "She flew off empty-beaked. Call her back, and keep the window shut until she has hold of something.";
 }

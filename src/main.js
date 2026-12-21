@@ -11,7 +11,7 @@ import { stage, resize, render, playEffect, updateEffects, clearEffects } from "
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("game"), box = $("stage"), ctx = canvas.getContext("2d", { alpha: false });
-const back = $("back"), hint = $("hint"), sound = $("sound"), restart = $("restart"), again = $("again"), tilt = $("tilt"), note = $("note");
+const back = $("back"), sound = $("sound"), restart = $("restart"), again = $("again"), tilt = $("tilt"), note = $("note");
 
 // ---------------------------------------------------------------- size
 
@@ -54,7 +54,6 @@ sound.onclick = () => {
   setMuted(!Save.data.muted);
   label();
 };
-hint.onclick = () => say(Z.hintText());
 back.onclick = () => Z.go("room");
 restart.onclick = () => {
   hush();
@@ -76,10 +75,9 @@ function page(P, dt) {
   show(back, P.view !== "room" && !P.cine);
   show(again, (P.jam && P.jamT > 1) || P.showCard);
   show(restart, !P.solved && !P.jam && P.started !== null);
-  show(hint, !P.solved && !P.jam);
   show(tilt, ((P.view === "drawer" && Maze.state === "rolling") || (P.view === "room" && P.candleLit && P.candleH > 0.9 && P.marble === "hanging") || (P.view === "room" && P.marble === "run")) && Input.tiltable());
   again.textContent = P.solved ? "Wrap it up again" : P.jam === "flown" ? "Call her back" : "Try again";
-  if (P.jam && P.jamT > 1 && P.jamT - dt <= 1) say(Z.hintText(), 1e9);
+  if (P.jam && P.jamT > 1 && P.jamT - dt <= 1) say(Z.jamText(), 1e9);
   if (noteT > 0 && (noteT -= dt) <= 0) hush();
 }
 

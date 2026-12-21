@@ -407,8 +407,6 @@ test("window: hooked shut from the start, it only opens a crack", () => {
   Z.flipLatch();
   times(12, () => Z.pushWindow(0.1));
   assert.ok(!P.windowOpen && P.window > 0.1 && P.window <= 0.2, "a crack, then the hook catches");
-  P.view = "window";
-  assert.match(Z.hintText(), /hooked/);
   times(12, () => Z.pushWindow(-0.1));
   assert.equal(P.window, 0, "and it shuts again");
 });
@@ -546,9 +544,3 @@ test("wall run on a phone: a rail only climbs once it's leaned past the rail's o
   WallRun.reset();
 });
 
-test("there is always a hint", () => {
-  for (const v of ["room", "slot", "drawer", "door", "window", "lid"]) {
-    P.view = v;
-    assert.ok(Z.hintText().length > 5);
-  }
-});

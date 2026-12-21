@@ -51,7 +51,6 @@ export const Maze = {
       x: Maze.START.x, y: Maze.START.y, vx: 0, vy: 0, state: "idle", size: 1, onGoal: null, lean: 0, want: 0, spin: 0,
       gx: 0, gy: 1,          // which way down is, in g, in the tray's frame (x right, y down)
       tilted: false,         // the phone's own tilt is in charge
-      time: 0,
     });
   },
   start() {
@@ -70,7 +69,6 @@ export const Maze = {
   /** Move the marble, with gravity as setGravity left it. */
   step(dt) {
     if (Maze.state !== "rolling") return;
-    Maze.time += dt;
     const f = FRICTION ** (dt * 30);
     Maze.vx = (Maze.vx + Maze.gx * GRAVITY * dt) * f;
     Maze.vy = (Maze.vy + Maze.gy * GRAVITY * dt) * f;

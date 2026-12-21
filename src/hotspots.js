@@ -27,6 +27,16 @@ const candleKeys = {
   left: () => Z.tiltBauble(-1), right: () => Z.tiltBauble(1),       // swing the bauble while held
 };
 
+// the bauble and the end of its thread, wherever they've swung to. Dragged, it keeps up with the finger.
+const bauble = () => {
+  const [x, y] = Z.baublePos(), r = Z.BAUBLE_R + 3;
+  return {
+    id: "bauble", label: "Silver bauble on a thread. Left and right arrows swing it", x: x - r, y: y - r - 14, w: r * 2, h: r * 2 + 14,
+    lean: (dx) => Z.tiltBauble(dx / Z.BAUBLE_REACH),
+    keys: { left: candleKeys.left, right: candleKeys.right },
+  };
+};
+
 // the loose lid, heaved up from the room or from its close-up
 const heave = (P) => ({
   id: "heave", label: "The loose lid. Hold the up arrow to lift it", x: BOX.x - 4, y: BOX.y - 22 - lidLift(P), w: BOX.w + 8, h: 34,
@@ -49,6 +59,7 @@ const VIEWS = {
         lean: (dx) => Z.tiltBauble(dx / 16),
         keys: candleKeys,
       },
+      P.marble === "hanging" && bauble(),
       P.birdState === "inside" && go("door", "Look at the door with the dial", "door", DOOR.x - 3, DOOR.y - 3, DOOR.w + 6, DOOR.h + 12),
       go("drawer", "Look at the drawer", "drawer", DRAWER.x, DRAWER.y, DRAWER.w, drawerTop(P) + DRAWER.h - DRAWER.y),
       go("window", "Look at the window", "window", WINDOW.x - 5, WINDOW.y - 5, WINDOW.w + 10, WINDOW.h + 16),
