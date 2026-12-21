@@ -65,10 +65,10 @@ const VIEWS = {
       go("window", "Look at the window", "window", WINDOW.x - 5, WINDOW.y - 5, WINDOW.w + 10, WINDOW.h + 16),
       P.lidAjar && { ...heave(P), tap: () => Z.go("lid") },
       { id: "key", label: "Wind-up key. Hold to wind, then let go", x: KEY.x - 7, y: KEY.y - 12, w: 18, h: 24, hold: Z.windKey },
-      (P.marble === "side" || P.marble === "hooked") && {
-        id: "sideport", label: P.marble === "side" ? "A marble behind a little round window. Touch to catch it" : "The marble, caught. Touch or drag right to pull it out",
+      P.marble === "side" && {
+        id: "sideport", label: "A marble behind a little round window. Touch it to pop it out onto the wall run, or drag it there",
         x: Z.SIDEPORT.x - 9, y: Z.SIDEPORT.y - 9, w: 18, h: 18,
-        tap: Z.touchSideport, drag: (dx) => Z.dragSideport(dx / 20),
+        tap: Z.touchSideport, drag: (dx, dy, at) => Z.dragSideport(at.x, at.y),
       },
       P.marble === "run" && {
         id: "wallrun", label: "The marble on the wall run. Left and right arrows tilt it up", x: 290, y: 92, w: 106, h: 84,

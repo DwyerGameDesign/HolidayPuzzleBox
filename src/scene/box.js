@@ -212,19 +212,13 @@ export function silverBall(g, x, y, r) {
   g.disk(x - r * 0.35, y - r * 0.4, Math.max(0.6, r * 0.22), WHITE);
 }
 
-// The little round window in the box's right side. After the maze the marble sits behind it; touched, a brass magnet
-// comes down onto it.
+// The little round window in the box's right side. After the maze the marble sits behind it until it's touched or
+// dragged out.
 function drawSideport(g, P, ox) {
   const x = SIDEPORT.x + ox, y = SIDEPORT.y, r = SIDEPORT.r;
   brassRing(g, x, y, r + 1.6, BRASS[3], 1.5);
   g.disk(x, y, r, WOOD[0]);
-  if (P.marble === "side" || P.marble === "hooked") {
-    silverBall(g, x, y + 1, 3.4);
-    if (P.marble === "hooked") {
-      g.box(x - 1.4, y - r, 2.8, 2.8, INK);
-      g.box(x - 0.9, y - r, 1.8, 2.2, RED[2]);
-    }
-  }
+  if (P.marble === "side") silverBall(g, x, y + 1, 3.4);
   g.soft = 0.25;
   g.disk(x, y, r, SNOW[1]);
   g.soft = 0;

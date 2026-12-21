@@ -87,10 +87,8 @@ test("the whole box, start to finish", () => {
   assert.ok(P.mazeDone, "marble home by leaning the tray");
   go("room");
   assert.equal(P.marble, "side", "the marble turns up behind the side window");
-  Z.touchSideport(); run(0.3);
-  assert.equal(P.marble, "hooked");
-  Z.touchSideport(); run(3);
-  assert.equal(P.marble, "run", "pulled out, it rolls to the foot of the wall run");
+  Z.touchSideport(); run(1);
+  assert.equal(P.marble, "run", "one touch pops it out to the foot of the wall run");
   climbWall();
   assert.ok(P.marble === "sill" && !P.windowLatched, "up the wall, it knocks the window's hook off");
   go("door");
@@ -240,17 +238,17 @@ test("the slip waits to be read, and the marble alone doesn't open the door", ()
   assert.ok(P.slip === 1 && P.view === "drawer" && !P.cine && P.door === 0);
 });
 
-test("marble out: caught at the side window, pulled out, tilted up the wall to knock the window's hook off", () => {
+test("marble out: dragged out of the side window, tilted up the wall to knock the window's hook off", () => {
   Z.touchSideport(); run(0.5);
   assert.equal(P.marble, "hanging", "nothing at the side window before the maze");
   Z.mazeGoal(); run(2);
   assert.equal(P.marble, "side");
-  Z.touchSideport(); run(0.3);
-  assert.equal(P.marble, "hooked", "touching the glass catches it on the magnet");
-  times(10, () => { Z.dragSideport(0.05); run(DT); });
-  assert.equal(P.marble, "out", "dragging it out pulls it");
-  run(3);
-  assert.ok(P.marble === "run" && !P.cine && WallRun.state === "rolling", "it rolls to the foot of the wall run");
+  Z.dragSideport(280, 130); run(0.5); Z.dragSideport(330, 120); run(1);
+  assert.ok(P.marble === "held" && P.mx === 330 && P.my === 120, "dragged out, it stays with the finger");
+  Z.letGo();
+  assert.equal(P.marble, "out");
+  run(1);
+  assert.ok(P.marble === "run" && !P.cine && WallRun.state === "rolling", "let go, it hops to the foot of the wall run");
   run(2);
   assert.ok(WallRun.rail === 0 && WallRun.s === 0, "untilted it sits in the cup");
   let top = 0;

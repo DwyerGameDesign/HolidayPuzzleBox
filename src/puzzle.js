@@ -108,7 +108,7 @@ export function reset() {
     // out of the side window and up the wall run to knock the window's hook off
     marble: "hanging", thread: 0, swingA: 0, swingV: 0, swingWant: 0,
     bx: THREAD.x, by: THREAD.top + THREAD.len + BAUBLE_R + 2, bvx: 0, bvy: 0, bounces: 0, burnT: 0,
-    mx: 0, my: 0, mvx: 0, mvy: 0, windowLatched: true, hookUp: 0,
+    mx: 0, my: 0, hop: null, windowLatched: true, hookUp: 0,
     mazeDone: false, combo: [], slip: 0,
     dial: 0, dialIn: 0, dialIdle: 0, dialMoved: false, door: 0, doorShake: 0,
     birdAwake: false, birdState: "inside", birdX: BIRD_INSIDE.x, birdY: BIRD_INSIDE.y,
@@ -572,37 +572,41 @@ export function mazeGoal() {
 // ---------------------------------------------------------------- the marble, out of the box and up the wall
 
 // After the maze the marble sits behind a little round window in the box's right side. On the Playdate, folding the
-// crank away swings its magnet down onto it and pulling the crank out draws it out. Here: touch the window to catch it
-// on the magnet, then pull it out. It drops to the table and rolls to the foot of the wall run.
+// crank away swings its magnet down onto it and pulling the crank out draws it out. Here: touch the window and it pops
+// out, or drag it out by hand. Either way it hops into the cup at the foot of the wall run.
 
-/** Touch the side window: catch the marble on the magnet, or (caught) pull it out. */
+/** Touch the side window: the marble pops out and over to the wall run. */
 export function touchSideport() {
-  if (locked()) return;
-  if (P.marble === "side") hookMarble();
-  else if (P.marble === "hooked") pullMarble();
-}
-
-/** Drag the marble out of the side window, once it's caught. */
-export function dragSideport(d) {
-  if (locked() || P.marble !== "hooked" || d <= 0) return;
-  P.pulled = (P.pulled || 0) + d;
-  if (P.pulled > 0.4) pullMarble();
-}
-
-function hookMarble() {
+  if (locked() || P.marble !== "side") return;
   markStart();
-  P.marble = "hooked";
-  P.pulled = 0;
-  Sfx.click();
-  Sfx.unlock();
-  shake("boxShake", 0.4, 0.15);
+  popOut();
+  Object.assign(P, { mx: SIDEPORT.x, my: SIDEPORT.y });
+  hopToRun();
+}
+
+/** Drag the marble out of the side window, to (x, y). Let go, it hops to the wall run from there. */
+export function dragSideport(x, y) {
+  if (locked() || (P.marble !== "side" && P.marble !== "held")) return;
+  if (P.marble === "side") {
+    markStart();
+    popOut();
+    P.marble = "held";
+  }
+  P.mx = clamp(x, SIDEPORT.x, 394);
+  P.my = clamp(y, 60, TABLE_Y - WallRun.R - 1);
+}
+
+function popOut() {
+  Sfx.release();
+  hitFx(0.04, 1, 0.12);
   glints(SIDEPORT.x, SIDEPORT.y, 4, 2);
 }
 
-function pullMarble() {
-  Object.assign(P, { marble: "out", cine: true, mx: SIDEPORT.x, my: SIDEPORT.y, mvx: 70, mvy: -60, bounces: 0 });
-  Sfx.release();
-  hitFx(0.04, 1, 0.12);
+/** From wherever it is, an arc that lands in the cup at the foot of the wall run. */
+function hopToRun() {
+  WallRun.start();
+  const [tx, ty] = WallRun.pos(), dx = tx - P.mx, dy = ty - P.my;
+  Object.assign(P, { marble: "out", cine: true, hop: { x: P.mx, y: P.my, dx, dy, t: 0, dur: 0.12 + Math.min(0.45, Math.hypot(dx, dy) / 100) } });
 }
 
 /** Lean the wall run, -1 (left) .. 1 (right). Held only while the player leans it. */
@@ -634,27 +638,15 @@ function latchFree() {
 
 function updateMarbleOut(dt) {
   if (P.marble === "out") {
-    P.mvy += 520 * dt;
-    P.mx += P.mvx * dt;
-    P.my += P.mvy * dt;
-    const floorY = TABLE_Y - WallRun.R - 1;
-    if (P.my >= floorY) {
-      P.my = floorY;
-      if (P.bounces < 1) {
-        P.bounces++;
-        P.mvy *= -0.35;
-        Sfx.bump();
-        dust(P.mx - 4, P.mx + 4, TABLE_Y - 1, 2, 0.5);
-      } else {
-        P.mvy = 0;
-        P.mvx = Math.max(P.mvx, 45);
-      }
-      if (P.mx >= WallRun.RAILS[0].x1) {
-        P.marble = "run";
-        P.cine = false;
-        Sfx.roll();
-        WallRun.start();
-      }
+    const h = P.hop;
+    h.t = Math.min(h.dur, h.t + dt);
+    P.mx = h.x + (h.dx * h.t) / h.dur;
+    P.my = h.y + (h.dy * h.t) / h.dur - 260 * h.t * (h.dur - h.t);
+    if (h.t >= h.dur) {
+      P.marble = "run";
+      P.cine = false;
+      Sfx.bump();
+      Sfx.roll();
     }
   } else if (P.marble === "run") {
     WallRun.step(dt);
@@ -1076,6 +1068,7 @@ export function letGo() {
   P.swingWant = 0;
   Maze.want = 0;
   WallRun.want = 0;
+  if (P.marble === "held") hopToRun();
 }
 
 export function update(dt) {

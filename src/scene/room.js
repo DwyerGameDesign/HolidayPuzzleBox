@@ -307,7 +307,7 @@ function drawWallRun(g, P) {
 
 /** The marble once it's out of the box: falling to the table, on the wall run, or resting at the top. */
 export function drawLooseMarble(g, P) {
-  if (P.marble === "out") silverBall(g, P.mx, P.my, WallRun.R);
+  if (P.marble === "out" || P.marble === "held") silverBall(g, P.mx, P.my, WallRun.R);
   else if (P.marble === "run" || P.marble === "sill") {
     const [x, y] = WallRun.pos();
     silverBall(g, x, y, WallRun.R);
